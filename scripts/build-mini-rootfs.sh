@@ -55,7 +55,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT UNAME SLEEP LS DMESG; do
+  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -67,6 +67,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
   grep -Fxq 'CONFIG_MOUNT=y' .config
   grep -Fxq 'CONFIG_CAT=y' .config
+  grep -Fxq 'CONFIG_ECHO=y' .config
   grep -Fxq 'CONFIG_UNAME=y' .config
   grep -Fxq 'CONFIG_SLEEP=y' .config
   grep -Fxq 'CONFIG_LS=y' .config
@@ -84,7 +85,7 @@ grep -Eq 'Machine:.*ARM' "$out/elf-header.txt"
 test -L "$work/rootfs/bin/sh"
 
 stage="$work/rootfs"
-mkdir -p "$stage/etc" "$stage/dev" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root"
+mkdir -p "$stage/sbin" "$stage/etc" "$stage/dev" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root"
 rm -f "$stage/sbin/init"
 cat > "$stage/sbin/init" <<'EOF'
 #!/bin/sh
