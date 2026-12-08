@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Experimental serial-only USB root filesystem for the published 2025
+# NSLU2 OpenWrt kernel. No existing key or device is modified here.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$repo_root/out/mini-rootfs"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+
+toolchain_file=openwrt-toolchain-25.12.5-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+toolchain_url="https://downloads.openwrt.org/releases/25.12.5/targets/ixp4xx/generic/$toolchain_file"
+toolchain_sha=12e7da4cebbb2f14bde1ad57575ba5388c5b53d16bb4efc7fb4cfd91176d49e6
+busybox_file=busybox-1.37.0.tar.bz2
+busybox_sha=3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
+
+curl --fail --location --retry 3 --silent --show-error --output "$work/$toolchain_file" "$toolchain_url"
+printf '%s  %s\n' "$toolchain_sha" "$work/$toolchain_file" | sha256sum -c -
+
+busybox_url=https://www.busybox.net/downloads/busybox-1.37.0.tar.bz2
+if ! curl --fail --location --retry 3 --silent --show-error --output "$work/$busybox_file" "$busybox_url"; then
+  busybox_url=https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2
+  curl --fail --location --retry 3 --silent --show-error --output "$work/$busybox_file" "$busybox_url"
+fi
+printf '%s  %s\n' "$busybox_sha" "$work/$busybox_file" | sha256sum -c -
+
+mkdir -p "$work/toolchain"
+tar --zstd -xf "$work/$toolchain_file" -C "$work/toolchain"
+compiler="$(find "$work/toolchain" -path '*/bin/armeb-openwrt-linux-muslgnueabi-gcc' -print -quit)"
+test -n "$compiler" && test -x "$compiler"
+prefix="${compiler%gcc}"
+"$compiler" -dumpmachine | grep -Eq '^armeb-'
+"$compiler" --version | head -n 1
+
+tar -xf "$work/$busybox_file" -C "$work"
+src="$work/busybox-1.37.0"
+export KCONFIG_NOTIMESTAMP=1
+
+(
+  cd "$src"
+  make ARCH=arm CROSS_COMPILE="$prefix" defconfig
+  sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^CONFIG_SHA1_HWACCEL=/d; /^CONFIG_SHA256_HWACCEL=/d' .config
+  printf 'CONFIG_STATIC=y\n' >> .config
+  printf '# CONFIG_SHA1_HWACCEL is not set\n' >> .config
+  printf '# CONFIG_SHA256_HWACCEL is not set\n' >> .config
+  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig </dev/null
+  grep -Fxq 'CONFIG_STATIC=y' .config
+  grep -Fxq 'CONFIG_ASH=y' .config
+  grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
+  grep -Fxq 'CONFIG_MOUNT=y' .config
+  grep -Fxq 'CONFIG_CAT=y' .config
+  grep -Fxq 'CONFIG_UNAME=y' .config
+  grep -Fxq 'CONFIG_SLEEP=y' .config
+  make -j2 ARCH=arm CROSS_COMPILE="$prefix" busybox
+  make ARCH=arm CROSS_COMPILE="$prefix" CONFIG_PREFIX="$work/rootfs" install
+) 2>&1 | tee "$out/build.log"
+
+"${prefix}readelf" -h "$src/busybox" > "$out/elf-header.txt"
+grep -Eq 'Data:.*big endian' "$out/elf-header.txt"
+grep -Eq 'Machine:.*ARM' "$out/elf-header.txt"
+! "${prefix}readelf" -l "$src/busybox" | grep -q INTERP
+! "${prefix}readelf" -d "$src/busybox" | grep -q NEEDED
+test -L "$work/rootfs/bin/sh"
+
+stage="$work/rootfs"
+mkdir -p "$stage/etc" "$stage/dev" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root"
+rm -f "$stage/sbin/init"
+cat > "$stage/sbin/init" <<'EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
+exec </dev/console >/dev/console 2>&1
+echo 'NSLU2 mini rootfs reached userspace'
+uname -a
+cat /proc/meminfo
+export PS1='NSLU2# '
+while :; do
+  /bin/sh -i
+  sleep 1
+done
+EOF
+chmod 0755 "$stage/sbin/init"
+sudo mknod -m 600 "$stage/dev/console" c 5 1
+sudo mknod -m 666 "$stage/dev/null" c 1 3
+sudo mknod -m 600 "$stage/dev/ttyS0" c 4 64
+chmod 1777 "$stage/tmp"
+test -x "$stage/sbin/init"
+test -c "$stage/dev/console"
+
+cp "$src/busybox" "$out/busybox"
+cp "$src/.config" "$out/busybox.config"
+tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+  -czf "$out/mini-rootfs.tar.gz" -C "$stage" .
+
+{
+  printf 'Toolchain: %s\n' "$toolchain_url"
+  printf 'Toolchain SHA-256: %s\n' "$toolchain_sha"
+  printf 'BusyBox source: %s\n' "$busybox_url"
+  printf 'BusyBox source SHA-256: %s\n' "$busybox_sha"
+  printf 'Compiler: '
+  "$compiler" --version | head -n 1
+  printf 'Machine: '
+  "$compiler" -dumpmachine
+  file "$out/busybox"
+  stat -c '%n %s bytes' "$out/busybox" "$out/mini-rootfs.tar.gz"
+  (cd "$out" && sha256sum busybox busybox.config mini-rootfs.tar.gz)
+} > "$out/manifest.txt"
+cat "$out/manifest.txt"
+grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"

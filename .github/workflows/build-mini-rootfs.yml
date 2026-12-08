@@ -1,0 +1,31 @@
+name: Build experimental NSLU2 mini rootfs
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-mini-rootfs.yml
+      - scripts/build-mini-rootfs.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  busybox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install archive and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl bzip2 zstd file
+      - name: Compile static big-endian BusyBox and package rootfs
+        run: bash scripts/build-mini-rootfs.sh
+      - name: Save build record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-busybox-mini-rootfs
+          path: out/mini-rootfs/
+          if-no-files-found: warn
