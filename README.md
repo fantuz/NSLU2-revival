@@ -17,10 +17,14 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 - [Sources and artifacts](docs/sources.md): published downloads and reusable upstream code.
 - [Hardware intake and original-media preservation](docs/hardware-intake.md): identify the three units, verify power, and image the surviving USB device.
 - [Inspect and recover the unit](docs/recovery.md): serial connection, boot diagnosis, and RedBoot recovery.
+- [Catch RedBoot over Ethernet](docs/network-redboot.md): a Linux-host procedure when no serial adapter is available.
 - [TFTP boot from RAM](docs/tftp-boot.md): proposed test sequence and pass criteria.
 - [Build the NSLU2 APEX loader](docs/bootloader-build.md): pinned source, compile attempt, and offline validation.
-- [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and a later minimal initramfs checkpoint.
+- [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and minimal userspace checkpoints.
+- [Minimal USB userspace experiment](docs/mini-rootfs.md): a static BusyBox root filesystem for a fresh USB key.
 - [Boot session template](tests/boot-session-template.md): record exact commands and observed results.
 - [Firmware inventory](firmware/README.md): provenance requirements for images saved here later.
 
 The next milestone is a **measured boot on an actual unit**. No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions intact while establishing a working RAM boot path.
+
+

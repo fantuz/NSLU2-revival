@@ -1,0 +1,22 @@
+name: Test RedBoot catch helper
+
+on:
+  push:
+    paths:
+      - scripts/catch-redboot.py
+      - tests/test_catch_redboot.py
+      - .github/workflows/test-redboot-helper.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test delayed RedBoot catch and command guard
+        run: python3 -m unittest discover -s tests -p 'test_catch_redboot.py' -v
+

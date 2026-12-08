@@ -35,11 +35,9 @@ for base in \
 done
 test "$toolchain_ok" -eq 1
 
-busybox_url=https://www.busybox.net/downloads/busybox-1.37.0.tar.bz2
-if ! curl --fail --location --retry 3 --silent --show-error --output "$work/$busybox_file" "$busybox_url"; then
-  busybox_url=https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2
-  curl --fail --location --retry 3 --silent --show-error --output "$work/$busybox_file" "$busybox_url"
-fi
+busybox_url=https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2
+curl --fail --location --retry 3 --silent --show-error \
+  --output "$work/$busybox_file" "$busybox_url"
 printf '%s  %s\n' "$busybox_sha" "$work/$busybox_file" | sha256sum -c -
 
 mkdir -p "$work/toolchain"
@@ -56,11 +54,12 @@ export KCONFIG_NOTIMESTAMP=1
 
 (
   cd "$src"
-  make ARCH=arm CROSS_COMPILE="$prefix" defconfig
-  sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^CONFIG_SHA1_HWACCEL=/d; /^CONFIG_SHA256_HWACCEL=/d' .config
-  printf 'CONFIG_STATIC=y\n' >> .config
-  printf '# CONFIG_SHA1_HWACCEL is not set\n' >> .config
-  printf '# CONFIG_SHA256_HWACCEL is not set\n' >> .config
+  make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
+  for option in STATIC ASH SH_IS_ASH MOUNT CAT UNAME SLEEP LS DMESG; do
+    sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
+    printf 'CONFIG_%s=y\n' "$option" >> .config
+  done
+  sed -i '/^CONFIG_SH_IS_NONE=/d; /^# CONFIG_SH_IS_NONE is not set$/d' .config
   make ARCH=arm CROSS_COMPILE="$prefix" oldconfig </dev/null
   grep -Fxq 'CONFIG_STATIC=y' .config
   grep -Fxq 'CONFIG_ASH=y' .config
@@ -69,6 +68,8 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_CAT=y' .config
   grep -Fxq 'CONFIG_UNAME=y' .config
   grep -Fxq 'CONFIG_SLEEP=y' .config
+  grep -Fxq 'CONFIG_LS=y' .config
+  grep -Fxq 'CONFIG_DMESG=y' .config
   make -j2 ARCH=arm CROSS_COMPILE="$prefix" busybox
   make ARCH=arm CROSS_COMPILE="$prefix" CONFIG_PREFIX="$work/rootfs" install
 ) 2>&1 | tee "$out/build.log"

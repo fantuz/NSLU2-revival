@@ -11,7 +11,8 @@ These tests establish one capability at a time while retaining the existing RedB
 | 0. RedBoot inventory | Serial console; interrupt automatic boot and record banner, RAM map, `help`, and read-only flash inventory. | Power, UART, CPU, and the actual RedBoot build are observable. | That any new kernel or filesystem will boot. |
 | 1. NetBSD kernel | TFTP a decompressed, published NSLU2 `netbsd-NSLU2.bin` into RAM; attempt the documented `go` path after checking the unit's RAM map. | Kernel entry, early console, and hardware discovery if serial output appears. | A usable root filesystem or recent hardware validation by NetBSD. |
 | 2. OpenWrt kernel and USB root | TFTP a **raw** big-endian NSLU2 kernel with its device tree appended; use its matching ext4 USB root filesystem on a separate key. | Modern Linux kernel, USB storage, root mount, and shell if all stages complete. | That the same image is safe to flash or that it works on every hardware revision. |
-| 3. Tiny initramfs | Build a minimal big-endian kernel with a small built-in initramfs and `/init`, then TFTP it. | Kernel and userspace can run without USB storage. | Long-term usability or sufficient memory for larger services. |
+| 3. Minimal USB root | Use the same raw kernel with a [static BusyBox root filesystem](mini-rootfs.md) on a fresh USB key. | A small, independent userspace can run after the kernel mounts USB root. | Kernel compatibility with later libc versions until tested on hardware. |
+| 4. Tiny initramfs | Build a minimal big-endian kernel with a small built-in initramfs and `/init`, then TFTP it. | Kernel and userspace can run without USB storage. | Long-term usability or sufficient memory for larger services. |
 
 Record each attempt in the [boot session template](../tests/boot-session-template.md), including image hashes, byte lengths, exact commands, and the complete serial transcript. Stop after the first unexplained failure and preserve the output before changing one variable.
 
@@ -41,8 +42,13 @@ The [OpenWrt NSLU2 image recipe](https://github.com/openwrt/openwrt/blob/main/ta
 
 The [OpenWrt device-tree patch](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/patches-6.18/301-ARM-dts-ixp4xx-Boot-NSLU2-from-harddrive.patch) sets `console=ttyS0,115200n8 root=/dev/sda1 rw rootwait`. The current target config enables big-endian ARM, an appended device tree, ext4, and USB storage. The NSLU2 image is [present in source but disabled by default](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) because the board has only 32 MiB RAM. A raw-kernel TFTP `load`/`exec` sequence remains to be established from our actual RedBoot output; see the [TFTP playbook](tftp-boot.md).
 
-## Stage 3: tiny self-contained Linux
+## Stage 3: minimal USB root
+
+The [mini-rootfs procedure](mini-rootfs.md) uses static big-endian BusyBox, a serial `/sbin/init`, and essential device nodes on a **new** ext4 key. It pairs with the extracted 2025 OpenWrt kernel for a smaller userspace test. Its build result is recorded in the [offline results](../tests/offline-build-2026-12-08.md); only a hardware boot can establish compatibility with the published kernel.
+
+## Stage 4: tiny self-contained Linux
 
 Only after one matching kernel has produced useful serial output, build a tiny initramfs with a single `/init` that reports `uname`, `/proc/meminfo`, and USB discovery, then provides a serial shell. Use a statically linked **big-endian ARM** userland and include it in the kernel image. The [Linux initramfs documentation](https://docs.kernel.org/filesystems/ramfs-rootfs-initramfs.html) describes this mechanism. Keep the archive small enough for a 32 MiB machine and measure the built image and boot-time free memory. This is a new project experiment, not a previously verified NSLU2 image.
 
 No stage here changes flash. A successful RAM test should return to the original boot path after power cycling. Preserve the original media image and all serial logs outside the public repository when they contain identifiers or secrets; publish hashes and redacted findings.
+
