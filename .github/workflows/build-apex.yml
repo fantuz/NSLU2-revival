@@ -1,0 +1,31 @@
+name: Build experimental NSLU2 APEX
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-apex.yml
+      - scripts/build-apex.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apex:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host and ARM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi perl flex bison libncurses-dev file
+      - name: Compile and inspect APEX
+        run: bash scripts/build-apex.sh
+      - name: Save build record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-nslu2-trial
+          path: out/apex-nslu2/
+          if-no-files-found: warn
