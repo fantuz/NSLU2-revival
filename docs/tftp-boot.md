@@ -1,6 +1,6 @@
 # TFTP transfer to NSLU2 RAM
 
-**Status:** the owner's RedBoot 1.92 was caught over Ethernet and its memory map recorded. The TFTP transfer and kernel execution have not yet been tried on the unit.
+**Status:** the owner's RedBoot 1.92 [TFTP-loaded and checksummed the raw kernel in RAM](../tests/tftp-ram-transfer-2026-12-08.md). Kernel execution has not yet been tried on the unit.
 
 This first stage verifies that the published OpenWrt kernel can be fetched into RAM. It does not boot Linux or change flash. Keep both USB keys detached. The host uses `192.168.0.2/24`; this unit's RedBoot uses `192.168.0.1/24`. See the [network setup](network-redboot.md) and [observed RedBoot banner](../tests/redboot-first-session-2026-12-08.md).
 
