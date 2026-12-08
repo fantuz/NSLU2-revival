@@ -10,7 +10,8 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 | Our units | Three NSLU2 units are available. One still has a small USB memory device inserted; it may be the original Debian root filesystem. [One unit's OEM RedBoot 1.92 has now been caught over Ethernet](tests/redboot-first-session-2026-12-08.md); its flash contents remain unknown. |
 | Offline build | An NSLU2-specific APEX second-stage loader, a tiny ARMv5 big-endian init probe, and a static BusyBox USB root filesystem compiled successfully. Published NetBSD and OpenWrt RAM-test kernels were fetched and inspected; [results and hashes](tests/offline-build-2026-12-08.md). None has been booted on our units. |
 | Hardware progress | [TFTP-loaded the extracted OpenWrt kernel into RAM and matched its POSIX checksum](tests/tftp-ram-transfer-2026-12-08.md): 3,141,155 bytes, checksum `970996322`. No flash write or kernel execution. |
-| Next experiment | Prepare the expendable USB key with the published OpenWrt ext4 root filesystem, then test Linux kernel entry with home-network DHCP visibility. Preserve an image of the old USB device when practical. |
+| Spare USB root | The published OpenWrt archive was extracted to an ext4 key and confirmed unmounted. Its [NSLU2 board rule uses DHCP](tests/usb-rootfs-prep-2026-12-08.md). |
+| Next experiment | [Test Linux kernel entry from RedBoot RAM](docs/first-linux-ram-boot.md) with the spare USB key and home-network DHCP visibility. Preserve an image of the old USB device when practical. |
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
 ## Project files
@@ -21,6 +22,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 - [Catch RedBoot over Ethernet](docs/network-redboot.md): a Linux-host procedure when no serial adapter is available.
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
+- [First Linux RAM boot](docs/first-linux-ram-boot.md): cold USB insertion, home-network DHCP, RedBoot `exec`, and observation without serial.
 - [Build the NSLU2 APEX loader](docs/bootloader-build.md): pinned source, compile attempt, and offline validation.
 - [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and minimal userspace checkpoints.
 - [Minimal USB userspace experiment](docs/mini-rootfs.md): a static BusyBox root filesystem for a fresh USB key.

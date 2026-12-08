@@ -1,6 +1,6 @@
 # Prepare a fresh USB root filesystem
 
-**Status:** procedure for the expendable key; no prepared USB root filesystem has yet been confirmed on an NSLU2. The owner reported a 7.5 GB Cruzer Blade with an MBR but no partition and a leftover whole-disk `iso9660` signature. The original key must remain separate.
+**Status:** a 7.5 GB spare key has been prepared with the published root filesystem and [confirmed unmounted](../tests/usb-rootfs-prep-2026-12-08.md). It has not yet been booted on an NSLU2. The original key must remain separate.
 
 The [published NSLU2 image](https://dflund.se/~triad/krad/linksys-nslu2/) expects one ext4 partition at `/dev/sda1` and the USB key in the port nearest the power connector. It supplies its own DHCP client. Use its matching root filesystem archive, already downloaded by `scripts/prepare-mini-os.sh openwrt`:
 
@@ -55,11 +55,20 @@ sudo install -d -m 0755 /mnt/nslu2-openwrt
 sudo mount -t ext4 "$part" /mnt/nslu2-openwrt
 sudo tar --numeric-owner --same-owner --same-permissions -xzpf "$archive" -C /mnt/nslu2-openwrt
 sudo test -x /mnt/nslu2-openwrt/sbin/init
-sudo test -f /mnt/nslu2-openwrt/etc/config/network
+sudo ls -ld /mnt/nslu2-openwrt/etc /mnt/nslu2-openwrt/sbin/init
 sudo sync
 sudo umount /mnt/nslu2-openwrt
 ```
 
 Run tar as root so ownership, modes, symlinks, and device nodes are retained. [GNU tar manual](https://www.gnu.org/software/tar/manual/html_node/Attributes.html) The key should contain only this root partition for the first boot, so Linux enumerates it as `/dev/sda1`. Insert it into the NSLU2 only while the board is powered off. Keep the old key detached and save the new key's partition-table and filesystem details in the [boot session template](../tests/boot-session-template.md).
+
+The first extraction on this project found an executable `/sbin/init` but no `/etc/config/network`; see the [USB preparation record](../tests/usb-rootfs-prep-2026-12-08.md). This is consistent with OpenWrt's first-boot design: the [2025-06-14 boot script](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/package/base-files/files/etc/init.d/boot) invokes [`config_generate`](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/package/base-files/files/bin/config_generate), which creates `/etc/config/network` if absent, and the [NSLU2 board script](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/ixp4xx/base-files/etc/board.d/02_network) selects DHCP on `eth0`. These sources predate the published archive by one day; the owner also checked the archived NSLU2 DHCP rule. The following command verifies another copy of the archive:
+
+```sh
+archive=out/mini-os/openwrt-2025/rootfs.tar.gz
+tar -tzf "$archive" | grep -E '(^|/)(bin/config_generate|etc/init.d/boot|etc/board.d/02_network)$'
+entry=$(tar -tzf "$archive" | awk '/(^|\/)etc\/board.d\/02_network$/ {print; exit}')
+test -n "$entry" && tar -xOzf "$archive" "$entry" | grep -A6 -B3 'linksys,nslu2'
+```
 
 The [RAM-only TFTP transfer](../tests/tftp-ram-transfer-2026-12-08.md) is already verified. Kernel entry and USB root mounting remain later tests; no step above writes the NSLU2's flash.

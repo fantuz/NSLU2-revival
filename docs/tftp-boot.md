@@ -66,7 +66,7 @@ If Telnet does not reconnect, or the load times out, stop and record the error; 
 
 The extracted image is a plausible direct `exec` input, but only the published **APEX plus factory image and USB ext4 root filesystem** path has been reported booting on an NSLU2 by the [2025 image author](https://dflund.se/~triad/krad/linksys-nslu2/). A direct OEM RedBoot `exec` of this extracted kernel has not been verified. RedBoot's [Linux `exec` command](https://ecos.sourceware.org/docs-latest/redboot/exec-command.html) is distinct from `go`; the historical NSLU2 `boot; exec 0x01d00000` path reads flash and is not the RAM-image command.
 
-The published kernel's device tree sets `root=/dev/sda1 rw rootwait`; [prepare the matching ext4 USB root filesystem](openwrt-usb-root.md) on the spare key before a boot attempt. Do not rely on `exec -c` to override those appended device-tree boot arguments. Without a 3.3 V serial adapter, an unsuccessful handoff may produce no useful diagnostic output. Keep the old USB key aside for imaging and use the [boot session template](../tests/boot-session-template.md) for the later test.
+The published kernel's device tree sets `root=/dev/sda1 rw rootwait`; the [matching ext4 USB root filesystem](openwrt-usb-root.md) is now prepared on the spare key. The [first Linux RAM boot playbook](first-linux-ram-boot.md) covers the cold USB insertion and home DHCP topology. Do not rely on `exec -c` to override those appended device-tree boot arguments. Without a 3.3 V serial adapter, an unsuccessful handoff may produce no useful diagnostic output. Keep the old USB key aside for imaging and use the [boot session template](../tests/boot-session-template.md) for the later test.
 
 ### Home-network DHCP after the handoff
 
