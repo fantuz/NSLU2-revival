@@ -23,7 +23,7 @@ Plug the adapter into the Linux host and identify its stable device name:
 
 ```sh
 ls -l /dev/serial/by-id/ 2>/dev/null || true
-dmesg --follow
+sudo dmesg --follow
 ```
 
 Stop `dmesg --follow` with Ctrl-C once the adapter appears. The device is often `/dev/ttyUSB0`; it may instead be `/dev/ttyACM0`. Replace the example path below with the device actually shown. Install `picocom` if needed, then start capture **before** applying NSLU2 power:
