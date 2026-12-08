@@ -36,11 +36,12 @@ Leave the last command running in its terminal. `--foreground` is standalone lis
 In a second Linux terminal, test a binary round trip and compare the file:
 
 ```sh
-tftp -m binary 192.168.0.2 -c "get openwrt-raw-kernel.bin /tmp/nslu2-tftp-check.bin"
+tftp -v -m binary 192.168.0.2 -c get openwrt-raw-kernel.bin /tmp/nslu2-tftp-check.bin
+stat -c '%s bytes' /tmp/nslu2-tftp-check.bin
 sha256sum /tmp/nslu2-tftp-check.bin
 ```
 
-The digest must be `a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9`. The [Debian `tftp` manual](https://manpages.debian.org/bookworm/tftp-hpa/tftp.1.en.html) documents binary mode and the `get remotefile localfile` command.
+The file must be 3,141,155 bytes and its digest must be `a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9`. The [Debian `tftp` manual](https://manpages.debian.org/bookworm/tftp-hpa/tftp.1.en.html) documents binary mode and `get remotefile localfile`. Pass `get` and the two filenames as **separate arguments** after `-c`; the [client source](https://kernel.googlesource.com/pub/scm/network/tftp/tftp-hpa/+/a45a76fc40de48de177190fa182c42ca5e9bc11d/tftp/main.c) treats a quoted `"get ..."` as one invalid command and may print `tftp: invalid command: (null)`.
 
 ## Load and check RAM only
 
