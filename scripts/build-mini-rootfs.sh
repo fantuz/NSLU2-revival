@@ -55,13 +55,14 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in STATIC ASH SH_IS_ASH MOUNT CAT UNAME SLEEP LS DMESG; do
+  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT UNAME SLEEP LS DMESG; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
   sed -i '/^CONFIG_SH_IS_NONE=/d; /^# CONFIG_SH_IS_NONE is not set$/d' .config
-  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig < <(yes '')
+  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig < <(yes '' 2>/dev/null)
   grep -Fxq 'CONFIG_STATIC=y' .config
+  grep -Fxq 'CONFIG_LFS=y' .config
   grep -Fxq 'CONFIG_ASH=y' .config
   grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
   grep -Fxq 'CONFIG_MOUNT=y' .config
@@ -70,6 +71,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_SLEEP=y' .config
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
+  cp .config "$out/busybox.config"
   make -j2 ARCH=arm CROSS_COMPILE="$prefix" busybox
   make ARCH=arm CROSS_COMPILE="$prefix" CONFIG_PREFIX="$work/rootfs" install
 ) 2>&1 | tee "$out/build.log"
