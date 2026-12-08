@@ -16,7 +16,8 @@ toolchain_sha=12e7da4cebbb2f14bde1ad57575ba5388c5b53d16bb4efc7fb4cfd91176d49e6
 busybox_file=busybox-1.37.0.tar.bz2
 busybox_sha=3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
 
-curl --fail --location --retry 3 --silent --show-error --output "$work/$toolchain_file" "$toolchain_url"
+wget --https-only --tries=5 --timeout=30 --continue --progress=dot:giga \
+  --output-document="$work/$toolchain_file" "$toolchain_url"
 printf '%s  %s\n' "$toolchain_sha" "$work/$toolchain_file" | sha256sum -c -
 
 busybox_url=https://www.busybox.net/downloads/busybox-1.37.0.tar.bz2
