@@ -36,7 +36,7 @@ done
 test "$toolchain_ok" -eq 1
 
 busybox_url=https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2
-curl --fail --location --retry 3 --silent --show-error \
+curl --http1.1 --fail --location --retry 5 --retry-all-errors --silent --show-error \
   --output "$work/$busybox_file" "$busybox_url"
 printf '%s  %s\n' "$busybox_sha" "$work/$busybox_file" | sha256sum -c -
 
