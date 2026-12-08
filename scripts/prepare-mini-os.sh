@@ -41,8 +41,13 @@ case "$kind" in
     fetch "$base/openwrt-ixp4xx-generic-linksys_nslu2-rootfs.tar.gz" "$out/rootfs.tar.gz"
     fetch "https://raw.githubusercontent.com/openwrt/openwrt/$slug_sha/scripts/slugimage.pl" "$out/slugimage.pl"
     perl -c "$out/slugimage.pl"
-    perl "$out/slugimage.pl" -u -i "$out/factory.bin" \
-      -L "$out/apex-from-factory.bin" -k "$out/openwrt-raw-kernel.bin"
+    # slugimage also emits default RedBoot/SysConf/Trailer files; keep all of
+    # them in the ignored output directory, never in the repository root.
+    (
+      cd "$out"
+      perl ./slugimage.pl -u -i factory.bin \
+        -L apex-from-factory.bin -k openwrt-raw-kernel.bin
+    )
     test -s "$out/apex-from-factory.bin"
     test -s "$out/openwrt-raw-kernel.bin"
     gzip -t "$out/rootfs.tar.gz"
