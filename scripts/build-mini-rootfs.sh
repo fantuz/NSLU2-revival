@@ -92,16 +92,19 @@ cat > "$stage/sbin/init" <<'EOF'
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
-mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
-exec </dev/console >/dev/console 2>&1
-# The NSLU2 device tree names these LEDs. A change here means USB root was
-# mounted and this PID 1 script began; no network or serial link is needed.
+# Signal before opening /dev/console: the visible marker must survive a
+# missing console or devtmpfs. The Linux device tree defines these names.
 echo none 2>/dev/null > /sys/class/leds/nslu2:red:status/trigger || :
 echo 1 2>/dev/null > /sys/class/leds/nslu2:red:status/brightness || :
 for led in nslu2:green:disk-1 nslu2:green:disk-2; do
   echo none 2>/dev/null > "/sys/class/leds/$led/trigger" || :
   echo 1 2>/dev/null > "/sys/class/leds/$led/brightness" || :
 done
+# This probe needs no persistent writes after startup; flush and try to
+# remount the USB root read-only to make a later forced stop less disruptive.
+mount -o remount,ro / 2>/dev/null || :
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
+exec </dev/console >/dev/console 2>&1
 echo 'NSLU2 mini rootfs reached userspace; LED probe attempted'
 uname -a
 cat /proc/meminfo
