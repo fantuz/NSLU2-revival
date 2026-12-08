@@ -16,7 +16,7 @@ The distinction is documented by the [2007 NSLU2 account in USENIX ;login:](http
 
 [OpenWrt's APEX package recipe](https://git.openwrt.org/openwrt/openwrt/tree/?path=package/boot/apex/Makefile) pins [`linusw/apex`](https://github.com/linusw/apex) to commit `483e18aa133d5e25866570c29b124530b2d1e0d3` (`1.6.10-openwrt`). Use its [`openwrt-nslu2-armeb_config`](https://github.com/linusw/apex/blob/483e18aa133d5e25866570c29b124530b2d1e0d3/src/mach-ixp42x/openwrt-nslu2-armeb_config) for a standard 8 MiB, 32 MiB NSLU2. That config selects the IXP420, big-endian ARM, machine number 597, 115200-baud serial console, and APEX load address `0x01d00000`. It is not the `16mb` or little-endian variant.
 
-The [pinned APEX build notes](https://github.com/linusw/apex/blob/483e18aa133d5e25866570c29b124530b2d1e0d3/README) describe its kernel-style configuration and cross-compiler prefix. The repository's `scripts/build-apex.sh` uses an Ubuntu `arm-linux-gnueabi` cross compiler with explicit big-endian flags. It fetches the pinned source and runs:
+The [pinned APEX build notes](https://github.com/linusw/apex/blob/483e18aa133d5e25866570c29b124530b2d1e0d3/README) describe its kernel-style configuration and cross-compiler prefix. The repository's `scripts/build-apex.sh` uses an Ubuntu `arm-linux-gnueabi` cross compiler with explicit big-endian flags. It fetches the pinned source and runs the equivalent of:
 
 ```sh
 make ARCH=arm openwrt-nslu2-armeb_config
@@ -31,7 +31,7 @@ From a Linux host or WSL, run:
 bash scripts/build-apex.sh
 ```
 
-The script supplies the experimental big-endian compiler and linker flags, validates the resulting ARM big-endian ELF, and saves `apex`, `apex.bin`, the config, manifest, and build log in `out/apex-nslu2/`. The little-endian Ubuntu cross compiler may still fail to link a big-endian loader; if so, use OpenWrt's native `armeb` toolchain. Preserve the compiler version, source commit, output sizes, and SHA-256 with each candidate binary. A reproducible build result establishes that the toolchain produced files; it does not establish that the code boots on the user's board.
+The script supplies the experimental big-endian compiler and linker flags, validates the resulting ARM big-endian ELF and 8 MiB/32 MiB NSLU2 config, and saves `apex`, `apex.bin`, `apex.config`, a manifest, and a build log in `out/apex-nslu2/`. It fixes the build date to the pinned source commit's date. Preserve the compiler version, source commit, output sizes, and SHA-256 with each candidate binary. A reproducible build result establishes that the toolchain produced files; it does not establish that the code boots on the user's board.
 
 ## Validation before hardware testing
 
