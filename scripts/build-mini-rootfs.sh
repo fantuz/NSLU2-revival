@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Experimental serial-only USB root filesystem for the published 2025
+# Experimental LED-observable USB root filesystem for the published 2025
 # NSLU2 OpenWrt kernel. No existing key or device is modified here.
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -94,7 +94,15 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
 exec </dev/console >/dev/console 2>&1
-echo 'NSLU2 mini rootfs reached userspace'
+# The NSLU2 device tree names these LEDs. A change here means USB root was
+# mounted and this PID 1 script began; no network or serial link is needed.
+echo none 2>/dev/null > /sys/class/leds/nslu2:red:status/trigger || :
+echo 1 2>/dev/null > /sys/class/leds/nslu2:red:status/brightness || :
+for led in nslu2:green:disk-1 nslu2:green:disk-2; do
+  echo none 2>/dev/null > "/sys/class/leds/$led/trigger" || :
+  echo 1 2>/dev/null > "/sys/class/leds/$led/brightness" || :
+done
+echo 'NSLU2 mini rootfs reached userspace; LED probe attempted'
 uname -a
 cat /proc/meminfo
 export PS1='NSLU2# '
