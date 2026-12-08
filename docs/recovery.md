@@ -24,11 +24,10 @@ Verify the markings on this unit before connecting. Use an adapter with **3.3 V 
    ```text
    help
    version
-   fis list
-   fconfig -l
+   ip_address
    ```
 
-   `fconfig -l` lists configuration without changing it. The NSLU2 also uses hard-coded flash offsets, so `fis list` is only part of the inventory. [RedBoot configuration guide](https://ecos.sourceware.org/docs-latest/redboot/configuring-the-redboot-environment.html) · [NSLU2 flash layout](https://www.cyrius.com/debian/nslu2/boot/)
+   The [first tested OEM RedBoot 1.92](../tests/redboot-first-session-2026-12-08.md) supports `help` and `version`, but rejects `fis list` and `fconfig -l`. Its `fis` help lists only flash-changing `erase` and `write`; do not try either. Other RedBoot builds may differ. The NSLU2 also uses hard-coded flash offsets. [NSLU2 flash layout](https://www.cyrius.com/debian/nslu2/boot/)
 
 Stock RedBoot also offers a brief [Telnet window, usually at `192.168.0.1:9000`](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) for a unit without serial wiring. Use an isolated Ethernet connection because the window is short.
 
@@ -41,5 +40,3 @@ The NSLU2's network **firmware upgrade mode is distinct from the interactive Red
 Ordinary `upslug2` flashing preserves RedBoot and SysConf. Its `--verify` mode compares an image without writing flash; `--Complete-reprogram` rewrites RedBoot and SysConf and is outside this first recovery attempt. Prepare a matching USB root filesystem before flashing the published OpenWrt factory image.
 
 If the original USB key is still physically available, make an image of it on another computer before attempting a repair.
-
-

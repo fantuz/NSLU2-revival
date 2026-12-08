@@ -63,4 +63,4 @@ The [BusyBox build](https://github.com/fantuz/NSLU2-revival/actions/runs/4802266
 
 Earlier BusyBox runs exposed a truncated CDN download, a deprecated `tc` applet against new headers, an unattended Kconfig choice, a missing large-file setting, and a missing `/sbin` staging directory. The final script uses the checksum-pinned archive host, a deliberately small applet set, and explicit ELF and filesystem checks.
 
-GitHub Actions reported that these artifacts expire on **2027-03-08**. The scripts and source links remain in the repository so the preparations can be repeated. Hardware boot commands and RAM addresses await a RedBoot inventory from one of the actual units.
+GitHub Actions reported that these artifacts expire on **2027-03-08**. The scripts and source links remain in the repository so the preparations can be repeated. A later [hardware RedBoot inventory](redboot-first-session-2026-12-08.md) established one unit's RAM range; the [first TFTP stage](../docs/tftp-boot.md) will test a RAM transfer and checksum without executing the kernel.

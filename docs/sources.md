@@ -11,7 +11,7 @@ Linus Walleij's [NSLU2 revival page](https://dflund.se/~triad/krad/linksys-nslu2
 | [OpenWrt root filesystem archive](https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-rootfs.tar.gz) | Extract onto an ext4 USB partition that becomes `/dev/sda1`; use the USB port nearest the power connector. |
 | [NSLU2 factory firmware image](https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-squashfs-factory.bin) | Published for `upslug2` after the USB root filesystem is ready. The [OpenWrt recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) packages APEX and a kernel into this flash container. We unpacked and identified its raw big-endian `zImage`; do **not** TFTP the complete factory image. |
 
-The page does not offer a standalone NSLU2 `zImage`. Our offline extraction produced a candidate raw kernel and hash, but a TFTP address and entry command still require the actual unit's RedBoot log.
+The page does not offer a standalone NSLU2 `zImage`. Our offline extraction produced a candidate raw kernel and hash. A later [RedBoot inventory](../tests/redboot-first-session-2026-12-08.md) established a safe range for a [transfer-only RAM test](tftp-boot.md); kernel execution remains untested.
 
 ## Reusable source
 

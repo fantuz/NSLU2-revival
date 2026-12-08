@@ -19,7 +19,7 @@
 
 ## RedBoot inventory
 
-Paste the full boot banner and read-only `help`, `version`, `fis list`, and `fconfig -l` output here. Remove any private network details before publishing.
+Paste the full boot banner and read-only `help`, `version`, and `ip_address` output here. The OEM RedBoot 1.92 on our first unit rejects `fis list` and `fconfig -l`; note any differences on another unit. Remove any private network details before publishing.
 
 ## TFTP test
 
@@ -35,5 +35,3 @@ Paste the full boot banner and read-only `help`, `version`, `fis list`, and `fco
 - Outcome: not run / bootloader / kernel / root mount / shell / network
 - Evidence-backed diagnosis:
 - Next change to test:
-
-

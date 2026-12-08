@@ -1,35 +1,66 @@
-# TFTP boot from RAM
+# TFTP transfer to NSLU2 RAM
 
-**Status:** proposed; no TFTP test has yet been run on this unit.
+**Status:** the owner's RedBoot 1.92 was caught over Ethernet and its memory map recorded. The TFTP transfer and kernel execution have not yet been tried on the unit.
 
-The purpose of this test is to run a known matching OpenWrt kernel and USB root filesystem while leaving the old flash image untouched. The IXP4xx revival author [documents UART and TFTP for mainline kernel development](https://dflund.se/~triad/krad/ixp4xx/), and [NSLU2 RedBoot TFTP-to-RAM booting](https://wiki.netbsd.org/tutorials/how_to_install_netbsd_on_the_linksys_nslu2___40__slug__41___without_a_serial_port__44___using_nfs_and_telnet/) has been demonstrated historically.
+This first stage verifies that the published OpenWrt kernel can be fetched into RAM. It does not boot Linux or change flash. Keep both USB keys detached. The host uses `192.168.0.2/24`; this unit's RedBoot uses `192.168.0.1/24`. See the [network setup](network-redboot.md) and [observed RedBoot banner](../tests/redboot-first-session-2026-12-08.md).
 
-## Inputs
+## Prepare the exact kernel on Debian or Ubuntu
 
-- A complete serial boot log and RedBoot inventory from [recovery](recovery.md), including the RAM range and supported `load` and `exec` commands.
-- A Linux host with Ethernet connected to the NSLU2 and a TFTP server on an isolated network.
-- An ext4 USB key prepared from the [published OpenWrt root filesystem archive](https://dflund.se/~triad/krad/linksys-nslu2/), preserving Unix ownership, modes, and links. Put it in the NSLU2 port nearest the power connector; leave the other port and hub disconnected for the first test.
-- A matching **raw big endian `zImage` with the NSLU2 DTB appended**. We [extracted and hashed a candidate](../tests/offline-build-2026-12-08.md) from the published 2025 factory image with [`slugimage.pl --unpack`](https://github.com/openwrt/openwrt/blob/6ffeea6a003e522200170da4e431cf1009d3b0d2/scripts/slugimage.pl). Alternatively, build both kernel and root filesystem from the same pinned OpenWrt revision. The [image recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) wraps the raw kernel with APEX and Sercomm data. Do not TFTP the complete `factory.bin` or mix a current kernel with the 2025 root filesystem's kernel modules.
+From the repository root on the Linux host:
 
-## Test sequence
+```sh
+bash scripts/prepare-mini-os.sh openwrt
+kernel=out/mini-os/openwrt-2025/openwrt-raw-kernel.bin
+test "$(stat -c %s "$kernel")" = 3141155
+printf '%s  %s\n' a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9 "$kernel" | sha256sum -c -
+cksum "$kernel"
+```
 
-1. Record the raw kernel's file name, byte size, SHA-256, source revision, endianness, and appended DTB. Record the USB key layout and root filesystem archive SHA-256.
-2. Start the TFTP server and verify from the host that it serves the intended raw kernel file.
-3. Interrupt RedBoot from the serial terminal. Set the host address, load the raw kernel into a RAM address checked against this unit's RedBoot memory banner and kernel size, and start it with RedBoot's Linux `exec` command. Record the **exact** commands in the [test template](../tests/boot-session-template.md).
-4. Capture the complete serial output. Check kernel decompression, device-tree identification, USB storage enumeration, `/dev/sda1` root mount, an interactive shell, and Ethernet initialization.
-5. On a failed RAM boot, power-cycle to return to the existing flash boot path. Record the failure stage before changing the image or commands.
+The script downloads the [published 2025 factory image](https://dflund.se/~triad/krad/linksys-nslu2/) and extracts the raw big-endian ARM zImage with appended NSLU2 device tree. Its [image recipe](https://github.com/openwrt/openwrt/blob/6ffeea6a003e522200170da4e431cf1009d3b0d2/target/linux/ixp4xx/image/Makefile) places this kernel inside a larger Sercomm/APEX factory container. The recorded 3,141,155-byte SHA-256 is from our [independent preparation run](../tests/offline-build-2026-12-08.md); stop if the new file differs. **Serve `openwrt-raw-kernel.bin`, not `factory.bin`.**
 
-The published NSLU2 TFTP examples boot older BSD images; their RAM addresses and `go` command are not a copy-and-paste Linux 6.x procedure. We will set the Linux load address and `exec` arguments after reading this unit's RedBoot output and checking the selected image size. No flash command is part of this test.
+Install a TFTP server and client plus a Telnet client:
 
-The [network RedBoot helper](network-redboot.md) can collect the bootloader inventory without a serial adapter. A later kernel boot may produce no visible output over that Telnet connection after `exec`; a missing ping is therefore ambiguous. A 3.3 V UART adapter is the practical way to capture early kernel messages and distinguish a bad load address from USB or root-filesystem failure.
+```sh
+sudo apt-get update
+sudo apt-get install tftpd-hpa tftp-hpa inetutils-telnet
+sudo install -d -m 0755 /srv/tftp
+sudo install -m 0644 "$kernel" /srv/tftp/openwrt-raw-kernel.bin
+sudo systemctl stop tftpd-hpa
+sudo /usr/sbin/in.tftpd --foreground --ipv4 --address 192.168.0.2:69 --secure /srv/tftp
+```
 
-## Pass criteria
+Leave the last command running in its terminal. `--foreground` is standalone listen mode; `--address` binds it to the host's isolated NSLU2 interface; `--secure` serves files relative to `/srv/tftp`. These options are documented by the [Debian `in.tftpd` manual](https://manpages.debian.org/bookworm/tftpd-hpa/in.tftpd.8.en.html). The system service is stopped to avoid a port-69 conflict. If another program uses UDP port 69, identify it before continuing.
 
-| Stage | Evidence to record |
-| --- | --- |
-| Bootloader | RedBoot prompt and RAM range |
-| Transfer | TFTP image name and reported byte range |
-| Kernel | Decompression and NSLU2 device tree in serial log |
-| Storage | USB key detected and `/dev/sda1` mounted |
-| Userspace | Shell prompt and `uname -a` |
-| Network | Interface detection and NPE firmware load; [OpenWrt packages the firmware](https://github.com/openwrt/openwrt/blob/main/package/firmware/linux-firmware/ixp4xx.mk) |
+In a second Linux terminal, test a binary round trip and compare the file:
+
+```sh
+tftp -m binary 192.168.0.2 -c "get openwrt-raw-kernel.bin /tmp/nslu2-tftp-check.bin"
+sha256sum /tmp/nslu2-tftp-check.bin
+```
+
+The digest must be `a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9`. The [Debian `tftp` manual](https://manpages.debian.org/bookworm/tftp-hpa/tftp.1.en.html) documents binary mode and the `get remotefile localfile` command.
+
+## Load and check RAM only
+
+If the `inventory>` helper is still open, type `quit`. The NSLU2-Linux [Telnet guide](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) says that after Ctrl-C has halted RedBoot, a later Telnet connection is possible until reboot. From the Linux host:
+
+```sh
+telnet 192.168.0.1 9000
+```
+
+At `RedBoot>`, enter **only**:
+
+```text
+load -r -b 0x01000000 -h 192.168.0.2 openwrt-raw-kernel.bin
+cksum -b 0x01000000 -l 0x002fee23
+```
+
+The `-r` option requests a raw load and `-h` supplies the host explicitly because this unit reports default server `0.0.0.0`. The chosen 3,141,155-byte image occupies `0x01000000` through `0x012fee22`, inside the reported free RAM range `0x000723a0–0x01ff3000`. Compare RedBoot's decimal `cksum` number and length with `cksum "$kernel"` on the host; the [RedBoot manual](https://ecos.sourceware.org/docs-3.0/pdf/ecos-3.0-redboot-guide-a4.pdf#page=35) defines this as a POSIX checksum, and a [user of this exact RedBoot 1.92 build](https://mail-index.netbsd.org/port-arm/2015/05/04/msg003157.html) used the same `load -r -b ... -h ...` and checksum method. Record the complete output. **Stop at the RedBoot prompt after the checksum.** Do not type `exec`, `go`, `boot`, `fis write`, `fis erase`, or `upgrade` in this transfer-only stage.
+
+If Telnet does not reconnect, or the load times out, stop and record the error; do not substitute flash commands. RedBoot can be caught again after a power cycle with `scripts/catch-redboot.py`. After a successful checksum, disconnect Telnet and remove power; the RAM load disappears when power is removed. No USB filesystem is mounted during this stage.
+
+## Later Linux boot experiment
+
+The extracted image is a plausible direct `exec` input, but only the published **APEX plus factory image and USB ext4 root filesystem** path has been reported booting on an NSLU2 by the [2025 image author](https://dflund.se/~triad/krad/linksys-nslu2/). A direct OEM RedBoot `exec` of this extracted kernel has not been verified. RedBoot's [Linux `exec` command](https://ecos.sourceware.org/docs-latest/redboot/exec-command.html) is distinct from `go`; the historical NSLU2 `boot; exec 0x01d00000` path reads flash and is not the RAM-image command.
+
+The published kernel's device tree sets `root=/dev/sda1 rw rootwait`; prepare a matching ext4 USB root filesystem on the spare key before a boot attempt. Do not rely on `exec -c` to override those appended device-tree boot arguments. Without a 3.3 V serial adapter, an unsuccessful handoff may produce no useful diagnostic output. Keep the old USB key aside for imaging and use the [boot session template](../tests/boot-session-template.md) for the later test.

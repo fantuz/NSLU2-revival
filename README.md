@@ -7,9 +7,9 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 | Item | Evidence |
 | --- | --- |
 | Modern Linux on NSLU2 | [Linus Walleij reports a real NSLU2 boot](https://dflund.se/~triad/krad/linksys-nslu2/) with Linux 6.12.33 and an OpenWrt USB root filesystem on 2025-06-15. This is an external result, not a test of our unit. |
-| Our units | Three NSLU2 units are available. One still has a small USB memory device inserted; it may be the original Debian root filesystem. The flash contents and boot state of each unit have not yet been measured. |
+| Our units | Three NSLU2 units are available. One still has a small USB memory device inserted; it may be the original Debian root filesystem. [One unit's OEM RedBoot 1.92 has now been caught over Ethernet](tests/redboot-first-session-2026-12-08.md); its flash contents remain unknown. |
 | Offline build | An NSLU2-specific APEX second-stage loader, a tiny ARMv5 big-endian init probe, and a static BusyBox USB root filesystem compiled successfully. Published NetBSD and OpenWrt RAM-test kernels were fetched and inspected; [results and hashes](tests/offline-build-2026-12-08.md). None has been booted on our units. |
-| First experiment | Preserve an image of the surviving USB device, catch RedBoot over Ethernet with the old key detached, record its banner and RAM map, then plan a TFTP kernel boot from RAM with a prepared spare USB root filesystem. Add serial capture before interpreting kernel boot failures. |
+| Next experiment | [TFTP-load the extracted OpenWrt kernel into RAM and compare its checksum](docs/tftp-boot.md). Stop before execution, then prepare the spare USB root filesystem and serial capture for a Linux boot test. Preserve an image of the old USB device when practical. |
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
 ## Project files
@@ -18,7 +18,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 - [Hardware intake and original-media preservation](docs/hardware-intake.md): identify the three units, verify power, and image the surviving USB device.
 - [Inspect and recover the unit](docs/recovery.md): serial connection, boot diagnosis, and RedBoot recovery.
 - [Catch RedBoot over Ethernet](docs/network-redboot.md): a Linux-host procedure when no serial adapter is available.
-- [TFTP boot from RAM](docs/tftp-boot.md): proposed test sequence and pass criteria.
+- [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Build the NSLU2 APEX loader](docs/bootloader-build.md): pinned source, compile attempt, and offline validation.
 - [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and minimal userspace checkpoints.
 - [Minimal USB userspace experiment](docs/mini-rootfs.md): a static BusyBox root filesystem for a fresh USB key.
@@ -26,4 +26,4 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 - [Boot session template](tests/boot-session-template.md): record exact commands and observed results.
 - [Firmware inventory](firmware/README.md): provenance requirements for images saved here later.
 
-The next milestone is a **measured boot on an actual unit**. No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions intact while establishing a working RAM boot path.
+The next milestone is a **measured RAM transfer on an actual unit**, followed by a boot test. No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions intact while establishing a working RAM boot path.
