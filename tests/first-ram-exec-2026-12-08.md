@@ -23,6 +23,12 @@ The owner reported issuing plain `exec` after `load`. An exact post-`exec` termi
 
 The loss of replies from `192.168.0.1` means the router's old address listing is not evidence of a currently reachable RedBoot or Linux interface. The blinking red LED is consistent with the [Linux NSLU2 device tree's heartbeat trigger](https://github.com/torvalds/linux/blob/v6.12/arch/arm/boot/dts/intel/ixp/intel-ixp42x-linksys-nslu2.dts), but its blink pattern was not characterized and it does not establish USB root mounting or userspace startup.
 
+## Spare USB inspection after the attempt
+
+The owner moved the expendable key to the Linux host and inspected its ext4 filesystem with a read-only `ro,noload` mount. The owner reported a `2026-12-08 11:00:46` ext4 timestamp, which falls in the host preparation period; the exact `dumpe2fs` field label and filesystem state have not yet been supplied. The reported time alone does not establish whether the NSLU2 mounted the filesystem.
+
+Both `/etc/config/network` and `/etc/board.json` were absent in the read-only view. `/etc/config/network` was absent from the original rootfs archive and would normally be generated during OpenWrt first boot. Its continued absence suggests boot did not reach configuration generation, but does not locate the failure precisely: startup could have stopped before that step, and `ro,noload` deliberately skips journal replay on an unclean filesystem. The inspection did not repair or write the spare key. [Linux ext4 documentation](https://www.kernel.org/doc/html/latest/admin-guide/ext4.html)
+
 ## Open questions
 
-The boot may have stopped during kernel startup, USB enumeration, root mounting, userspace initialization, or Ethernet setup. There is no serial console on this unit yet, and a DHCP reservation cannot help unless the NSLU2 sends a DHCP request. The next planned evidence is a read-only inspection of the **spare** USB filesystem for first-boot changes, especially `/etc/config/network`, which was absent from the prepared archive. If power must be removed without a reachable shutdown command, treat that ext4 filesystem as potentially dirty and preserve it for inspection before repair or reuse.
+The boot may have stopped during kernel startup, USB enumeration, root mounting, userspace initialization, or Ethernet setup. There is no serial console on this unit yet, and a DHCP reservation cannot help unless the NSLU2 sends a DHCP request. The read-only inspection found no generated network or board configuration. The complete ext4 superblock fields, including the mount path and filesystem state, are still needed to interpret the reported timestamp. Because the shutdown was not confirmed clean, treat the spare key as potentially dirty before any repair or reuse.
