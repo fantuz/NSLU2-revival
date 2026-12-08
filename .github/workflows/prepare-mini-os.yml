@@ -1,0 +1,44 @@
+name: Prepare NSLU2 RAM test inputs
+
+on:
+  push:
+    paths:
+      - .github/workflows/prepare-mini-os.yml
+      - scripts/prepare-mini-os.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  netbsd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack NetBSD NSLU2 kernel
+        run: bash scripts/prepare-mini-os.sh netbsd
+      - name: Save verified NetBSD input
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netbsd-10.2-nslu2-ram-test
+          path: out/mini-os/netbsd-10.2/
+          if-no-files-found: warn
+  openwrt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack published OpenWrt NSLU2 pair
+        run: bash scripts/prepare-mini-os.sh openwrt
+      - name: Save OpenWrt extraction record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-2025-nslu2-ram-test
+          path: |
+            out/mini-os/openwrt-2025/manifest.txt
+            out/mini-os/openwrt-2025/apex-from-factory.bin
+            out/mini-os/openwrt-2025/openwrt-raw-kernel.bin
+          if-no-files-found: warn
