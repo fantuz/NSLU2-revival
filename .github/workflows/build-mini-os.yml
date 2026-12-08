@@ -1,0 +1,32 @@
+name: Build freestanding NSLU2 init probe
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-mini-os.yml
+      - mini-os/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM cross tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi python3
+      - name: Build and verify freestanding init
+        run: bash mini-os/build.sh
+      - name: Save binary, rootfs tar, and build record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-freestanding-init-probe
+          path: out/probe-init/
+          if-no-files-found: warn
+
