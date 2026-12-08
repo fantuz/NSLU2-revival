@@ -21,6 +21,8 @@ The purpose of this test is to run a known matching OpenWrt kernel and USB root 
 
 The published NSLU2 TFTP examples boot older BSD images; their RAM addresses and `go` command are not a copy-and-paste Linux 6.x procedure. We will set the Linux load address and `exec` arguments after reading this unit's RedBoot output and checking the selected image size. No flash command is part of this test.
 
+The [network RedBoot helper](network-redboot.md) can collect the bootloader inventory without a serial adapter. A later kernel boot may produce no visible output over that Telnet connection after `exec`; a missing ping is therefore ambiguous. A 3.3 V UART adapter is the practical way to capture early kernel messages and distinguish a bad load address from USB or root-filesystem failure.
+
 ## Pass criteria
 
 | Stage | Evidence to record |

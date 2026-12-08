@@ -1,6 +1,6 @@
 # Minimal USB userspace experiment
 
-**Status:** build and offline verification are tracked in [the results log](../tests/offline-build-2026-12-08.md). No NSLU2 hardware boot has been attempted.
+**Status:** the [build succeeded](https://github.com/fantuz/NSLU2-revival/actions/runs/48022668831). The 100,807-byte archive and its SHA-256 are in [the results log](../tests/offline-build-2026-12-08.md); download the [build artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48022668831/artifacts/16151065787). No NSLU2 hardware boot has been attempted.
 
 The [build script](../scripts/build-mini-rootfs.sh) compiles a static, big-endian ARM BusyBox 1.37.0 using the pinned [OpenWrt 25.12.5 IXP4xx toolchain](https://downloads.openwrt.org/releases/25.12.5/targets/ixp4xx/generic/). It packages `/sbin/init`, `/bin/sh`, a serial shell loop, and essential `/dev` nodes as `mini-rootfs.tar.gz`. Its `/sbin/init` prints a marker, `uname -a`, and `/proc/meminfo` to the serial console. There are no network services or kernel modules in this root filesystem.
 
@@ -16,4 +16,3 @@ The intended kernel is the **matching raw 2025 NSLU2 OpenWrt `zImage`** extracte
 Use the [TFTP RAM-boot playbook](tftp-boot.md) for the kernel. Record this unit's serial RedBoot banner, RAM range, exact `load`/`exec` commands, and full boot log before trying to boot. If Linux prints `NSLU2 mini rootfs reached userspace` and shows a serial shell, the kernel, USB root mount, static userland, and console path have all worked together. A root-mount failure or missing init marker is a useful partial result to diagnose from the serial log.
 
 The tar archive is a **USB root filesystem**, not an initramfs, NSLU2 factory firmware, or flash image. No step in this experiment writes the NSLU2's flash.
-
