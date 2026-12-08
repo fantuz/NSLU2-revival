@@ -64,3 +64,13 @@ The [BusyBox build](https://github.com/fantuz/NSLU2-revival/actions/runs/4802266
 Earlier BusyBox runs exposed a truncated CDN download, a deprecated `tc` applet against new headers, an unattended Kconfig choice, a missing large-file setting, and a missing `/sbin` staging directory. The final script uses the checksum-pinned archive host, a deliberately small applet set, and explicit ELF and filesystem checks.
 
 GitHub Actions reported that these artifacts expire on **2027-03-08**. The scripts and source links remain in the repository so the preparations can be repeated. A later [hardware RedBoot inventory](redboot-first-session-2026-12-08.md) established one unit's RAM range; the [first TFTP stage](../docs/tftp-boot.md) will test a RAM transfer and checksum without executing the kernel.
+
+## LED-observable minimal USB root filesystem
+
+The [follow-up build](https://github.com/fantuz/NSLU2-revival/actions/runs/48051720602) completed successfully from script commit `3d8af8bc375a9137730b4f90f6143d870f993628`. It retains the same 181,384-byte static big-endian BusyBox (`cdb06392abe65de52d5f907dc5a7b6c7cff35e85fe02ddb3b2dedb1e47415b68`) and adds an early `/sbin/init` LED marker. That script disables the red status heartbeat, sets red steady on, lights both green disk LEDs, attempts to remount the USB root read-only, and then enters the existing serial shell loop.
+
+| Output | Size | SHA-256 |
+| --- | ---: | --- |
+| `mini-rootfs.tar.gz` (LED probe) | 101,102 bytes | `b48b72b1a12d0569878e31d97bce43646b1a6d03e597206dc93e2f5080d62e17` |
+
+The [build artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48051720602/artifacts/16164035469) contains the archive and manifest. The earlier archive remains available from its own run. One intermediate follow-up run failed during BusyBox source download with curl HTTP/2 error 92; the final script forces HTTP/1.1 and retries transient errors. This artifact has not been booted on the NSLU2. It has no DHCP client or SSH server, so a successful hardware test must be judged by the [visible LED marker](../docs/mini-rootfs.md), not by a network lease.
