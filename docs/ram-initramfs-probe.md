@@ -4,6 +4,8 @@
 
 The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48057236310) produced an [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48057236310/artifacts/16166023112) containing `mini-initramfs.cpio`, `openwrt-ram-init-kernel.bin`, `manifest.txt`, `cpio-list.txt`, and `posix-cksum.txt`. The inputs were the previously verified 2025 OpenWrt raw NSLU2 kernel and the static big-endian [LED mini rootfs](mini-rootfs.md). The newc cpio is **uncompressed** because this kernel has `CONFIG_BLK_DEV_INITRD=y` but no `CONFIG_RD_*` decompressors. Its `/init` is the mini rootfs's LED-aware init script. The patched appended device tree supplies `linux,initrd-start` and `linux,initrd-end`; RedBoot's `exec -r/-s` ATAG route is not used because `CONFIG_ARM_ATAG_DTB_COMPAT` is disabled. [Pinned kernel config](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/ixp4xx/config-6.12), [generic config](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/generic/config-6.12)
 
+The kernel tries `/init` from initramfs before the normal root-device mount; it calls `prepare_namespace()` only when `/init` is unavailable. Thus the original device-tree `root=/dev/sda1 rootwait` should not wait for USB when this cpio has unpacked successfully. [Linux v6.12 `init/main.c`](https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux/+/refs/tags/v6.12/init/main.c)
+
 ## Measured bounds and exact files
 
 | Item | Value |
