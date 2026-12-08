@@ -9,7 +9,7 @@ The purpose of this test is to run a known matching OpenWrt kernel and USB root 
 - A complete serial boot log and RedBoot inventory from [recovery](recovery.md), including the RAM range and supported `load` and `exec` commands.
 - A Linux host with Ethernet connected to the NSLU2 and a TFTP server on an isolated network.
 - An ext4 USB key prepared from the [published OpenWrt root filesystem archive](https://dflund.se/~triad/krad/linksys-nslu2/), preserving Unix ownership, modes, and links. Put it in the NSLU2 port nearest the power connector; leave the other port and hub disconnected for the first test.
-- A matching **raw big endian `zImage` with the NSLU2 DTB appended**. For the published 2025 USB root filesystem, extract and validate the kernel from its paired factory image with [`slugimage.pl --unpack`](https://github.com/openwrt/openwrt/blob/main/scripts/slugimage.pl). Alternatively, build both kernel and root filesystem from the same pinned OpenWrt revision. The [image recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) wraps the raw kernel with APEX and Sercomm data. Do not TFTP the complete `factory.bin` or mix a current kernel with the 2025 root filesystem's kernel modules.
+- A matching **raw big endian `zImage` with the NSLU2 DTB appended**. We [extracted and hashed a candidate](../tests/offline-build-2026-12-08.md) from the published 2025 factory image with [`slugimage.pl --unpack`](https://github.com/openwrt/openwrt/blob/6ffeea6a003e522200170da4e431cf1009d3b0d2/scripts/slugimage.pl). Alternatively, build both kernel and root filesystem from the same pinned OpenWrt revision. The [image recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) wraps the raw kernel with APEX and Sercomm data. Do not TFTP the complete `factory.bin` or mix a current kernel with the 2025 root filesystem's kernel modules.
 
 ## Test sequence
 
@@ -31,5 +31,3 @@ The published NSLU2 TFTP examples boot older BSD images; their RAM addresses and
 | Storage | USB key detected and `/dev/sda1` mounted |
 | Userspace | Shell prompt and `uname -a` |
 | Network | Interface detection and NPE firmware load; [OpenWrt packages the firmware](https://github.com/openwrt/openwrt/blob/main/package/firmware/linux-firmware/ixp4xx.mk) |
-
-

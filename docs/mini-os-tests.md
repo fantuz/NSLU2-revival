@@ -21,7 +21,7 @@ The OEM RedBoot has NSLU2-specific behavior: it uses fixed flash offsets and Ser
 
 ## Stage 1: published NetBSD checkpoint
 
-The [NetBSD 10.2 `evbarm-earmv5eb` kernel directory](https://wwwcdn.netbsd.org/pub/NetBSD/NetBSD-10.2/evbarm-earmv5eb/binary/kernel/) lists `netbsd-NSLU2.bin.gz` and a `SHA512` manifest. Download both from the publisher, verify the compressed file against the manifest, decompress a copy, and record the resulting raw `.bin` size and hash. The presence of an official build artifact is **not** evidence of a NetBSD 10.2 boot on our hardware.
+The [NetBSD 10.2 `evbarm-earmv5eb` kernel directory](https://wwwcdn.netbsd.org/pub/NetBSD/NetBSD-10.2/evbarm-earmv5eb/binary/kernel/) lists `netbsd-NSLU2.bin.gz` and a `SHA512` manifest. [`prepare-mini-os.sh`](../scripts/prepare-mini-os.sh) fetched both, verified the release checksum, and decompressed the raw `.bin`; see [offline results](../tests/offline-build-2026-12-08.md). The presence of an official build artifact is **not** evidence of a NetBSD 10.2 boot on our hardware.
 
 The [NetBSD NSLU2 README](https://github.com/NetBSD/src/blob/netbsd-10/sys/arch/evbarm/nslu2/README) records this older RAM boot sequence:
 
@@ -37,7 +37,7 @@ Treat those commands and `0x200000` as **historical hypotheses**, not a script f
 
 [Linus Walleij reports an NSLU2 boot](https://dflund.se/~triad/krad/linksys-nslu2/) on Linux 6.12.33, dated 2025-06-15. That page publishes a factory firmware image and a matching OpenWrt root filesystem archive. Prepare the archive on a **new** ext4 USB key with a single `/dev/sda1` partition, preserving Unix ownership, permissions, and links. The reported setup uses the USB port nearest the power connector.
 
-The [OpenWrt NSLU2 image recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) produces `kernel-bin | append-dtb`, then wraps that kernel with APEX and Sercomm data in `factory.bin`. Extract and inspect the **raw kernel** with [OpenWrt's `slugimage.pl`](https://github.com/openwrt/openwrt/blob/main/scripts/slugimage.pl), or build the kernel and root filesystem together from one pinned OpenWrt revision. Do not TFTP `factory.bin` as if it were a raw kernel. Do not pair an arbitrary newer kernel with the 2025 root filesystem's kernel modules.
+The [OpenWrt NSLU2 image recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) produces `kernel-bin | append-dtb`, then wraps that kernel with APEX and Sercomm data in `factory.bin`. Our [offline extraction](../tests/offline-build-2026-12-08.md) used a pinned [`slugimage.pl`](https://github.com/openwrt/openwrt/blob/6ffeea6a003e522200170da4e431cf1009d3b0d2/scripts/slugimage.pl) to recover the **raw kernel**. Do not TFTP `factory.bin` as if it were a raw kernel. Do not pair an arbitrary newer kernel with the 2025 root filesystem's kernel modules.
 
 The [OpenWrt device-tree patch](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/patches-6.18/301-ARM-dts-ixp4xx-Boot-NSLU2-from-harddrive.patch) sets `console=ttyS0,115200n8 root=/dev/sda1 rw rootwait`. The current target config enables big-endian ARM, an appended device tree, ext4, and USB storage. The NSLU2 image is [present in source but disabled by default](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) because the board has only 32 MiB RAM. A raw-kernel TFTP `load`/`exec` sequence remains to be established from our actual RedBoot output; see the [TFTP playbook](tftp-boot.md).
 

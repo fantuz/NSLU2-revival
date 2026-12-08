@@ -1,6 +1,6 @@
 # Sources and artifacts
 
-Checked on 2026-12-08. Links to binary files were identified from the publisher's page; their availability, contents, and checksums have not yet been verified locally.
+Checked on 2026-12-08. GitHub Actions fetched the published OpenWrt image/root filesystem and NetBSD kernel, recorded hashes, and extracted the OpenWrt raw kernel. See the [offline results](../tests/offline-build-2026-12-08.md). These checks do not establish a boot on our hardware.
 
 ## Published NSLU2 OpenWrt pair
 
@@ -9,9 +9,9 @@ Linus Walleij's [NSLU2 revival page](https://dflund.se/~triad/krad/linksys-nslu2
 | Artifact | Intended use |
 | --- | --- |
 | [OpenWrt root filesystem archive](https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-rootfs.tar.gz) | Extract onto an ext4 USB partition that becomes `/dev/sda1`; use the USB port nearest the power connector. |
-| [NSLU2 factory firmware image](https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-squashfs-factory.bin) | Published for `upslug2` after the USB root filesystem is ready. The [OpenWrt recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) packages APEX and a kernel into this type of flash container. The linked binary has not yet been inspected here; do **not** treat it as a raw TFTP kernel. |
+| [NSLU2 factory firmware image](https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-squashfs-factory.bin) | Published for `upslug2` after the USB root filesystem is ready. The [OpenWrt recipe](https://github.com/openwrt/openwrt/blob/main/target/linux/ixp4xx/image/Makefile) packages APEX and a kernel into this flash container. We unpacked and identified its raw big-endian `zImage`; do **not** TFTP the complete factory image. |
 
-The page does not offer a standalone NSLU2 `zImage`. Build one from source, or unpack the factory container and inspect its kernel before a TFTP test.
+The page does not offer a standalone NSLU2 `zImage`. Our offline extraction produced a candidate raw kernel and hash, but a TFTP address and entry command still require the actual unit's RedBoot log.
 
 ## Reusable source
 
@@ -25,5 +25,3 @@ The page does not offer a standalone NSLU2 `zImage`. Build one from source, or u
 ## Debian research track
 
 [Debian 13 release notes](https://www.debian.org/releases/trixie/release-notes/issues.en.html) say `armel` has no installer, Debian's packaged kernels support only Raspberry Pi 1/Zero variants, and Debian 13 is the last `armel` release. [Linux 7.3 restored little endian IXP4xx support](https://www.linaro.org/blog/linaros-contributions-to-linux-7-3-platform-updates-and-reducing-scheduling-tail-latency/), but the [author's test](https://lists.openwall.net/linux-kernel/2026/07/08/2682) was on an Avila board, not an NSLU2. The old big endian boot path requires padding and 32-bit byte reversal of the new little endian kernel image. A Debian USB root filesystem cannot simply replace the published big endian OpenWrt root filesystem.
-
-
