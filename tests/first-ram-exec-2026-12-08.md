@@ -29,6 +29,12 @@ The owner moved the expendable key to the Linux host and inspected its ext4 file
 
 Both `/etc/config/network` and `/etc/board.json` were absent in the read-only view. `/etc/config/network` was absent from the original rootfs archive and would normally be generated during OpenWrt first boot. Its continued absence suggests boot did not reach configuration generation, but does not locate the failure precisely: startup could have stopped before that step, and `ro,noload` deliberately skips journal replay on an unclean filesystem. The inspection did not repair or write the spare key. [Linux ext4 documentation](https://www.kernel.org/doc/html/latest/admin-guide/ext4.html)
 
+## Upper-port and isolated DHCP retry
+
+The owner then reported a second RAM boot attempt with the spare key moved to the upper USB port near Ethernet and a foreground DHCP server on the isolated Linux-host link. No DHCP request from the NSLU2 appeared at that server. This removes the home router's DHCP service as an explanation for the missing lease, but does not locate the boot failure.
+
+The second attempt's complete RedBoot load/checksum transcript, post-`exec` LED pattern, and USB filesystem postmortem have not yet been recorded. In particular, no DHCP request alone cannot distinguish a root-mount stall from a later userspace or Ethernet failure.
+
 ## Open questions
 
 The boot may have stopped during kernel startup, USB enumeration, root mounting, userspace initialization, or Ethernet setup. There is no serial console on this unit yet, and a DHCP reservation cannot help unless the NSLU2 sends a DHCP request. The read-only inspection found no generated network or board configuration. The complete ext4 superblock fields, including the mount path and filesystem state, are still needed to interpret the reported timestamp. Because the shutdown was not confirmed clean, treat the spare key as potentially dirty before any repair or reuse.
