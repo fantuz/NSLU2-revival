@@ -4,6 +4,8 @@
 
 This first stage verifies that the published OpenWrt kernel can be fetched into RAM. It does not boot Linux or change flash. Keep both USB keys detached. The host uses `192.168.0.2/24`; this unit's RedBoot uses `192.168.0.1/24`. See the [network setup](network-redboot.md) and [observed RedBoot banner](../tests/redboot-first-session-2026-12-08.md).
 
+`192.168.0.0/24` is this unit's **RedBoot network**, not a TFTP requirement or a proposed address for the installed OS. The owner's home network is `192.168.2.0/24` with DHCP. RedBoot's short-lived address is independent of Linux's later address; the [historical NSLU2 guide](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) explicitly notes this distinction. The transfer-only test can stay on an isolated cable or switch without a router.
+
 ## Prepare the exact kernel on Debian or Ubuntu
 
 From the repository root on the Linux host:
@@ -64,3 +66,14 @@ If Telnet does not reconnect, or the load times out, stop and record the error; 
 The extracted image is a plausible direct `exec` input, but only the published **APEX plus factory image and USB ext4 root filesystem** path has been reported booting on an NSLU2 by the [2025 image author](https://dflund.se/~triad/krad/linksys-nslu2/). A direct OEM RedBoot `exec` of this extracted kernel has not been verified. RedBoot's [Linux `exec` command](https://ecos.sourceware.org/docs-latest/redboot/exec-command.html) is distinct from `go`; the historical NSLU2 `boot; exec 0x01d00000` path reads flash and is not the RAM-image command.
 
 The published kernel's device tree sets `root=/dev/sda1 rw rootwait`; prepare a matching ext4 USB root filesystem on the spare key before a boot attempt. Do not rely on `exec -c` to override those appended device-tree boot arguments. Without a 3.3 V serial adapter, an unsuccessful handoff may produce no useful diagnostic output. Keep the old USB key aside for imaging and use the [boot session template](../tests/boot-session-template.md) for the later test.
+
+### Home-network DHCP after the handoff
+
+For a later boot test that can be observed without serial, connect **the NSLU2, the Linux TFTP host's Ethernet port, and the home router's LAN port to the same Ethernet switch before booting**. The router may supply the switch. Keep `192.168.0.2/24` on the host's Ethernet port for RedBoot TFTP; it can coexist with a normal `192.168.2.x` address on that port. Do not add a gateway for the `192.168.0.0/24` address. Keep TFTP bound only to `192.168.0.2`.
+
+| Stage | NSLU2 address | Host/router role |
+| --- | --- | --- |
+| RedBoot, before Linux | `192.168.0.1` as observed | Host `192.168.0.2` serves the kernel by TFTP. |
+| Linux with the published OpenWrt USB root filesystem | Expected DHCP lease `192.168.2.x` | Home router supplies the lease; check its lease list, then try SSH at the assigned address. |
+
+The [image author says](https://dflund.se/~triad/krad/linksys-nslu2/) this particular root filesystem disables `odhcpd`, `dnsmasq`, and the firewall and obtains its own address by DHCP. A direct NSLU2-to-host cable while the host reaches the home router only over Wi-Fi will **not** deliver the NSLU2's DHCP broadcasts to that router unless the host is explicitly configured to bridge or relay them. The project's [small BusyBox root filesystem](mini-rootfs.md) has no network service, so it cannot serve as the no-serial DHCP check. The RAM-only transfer in this playbook does not test the Linux DHCP stage.
