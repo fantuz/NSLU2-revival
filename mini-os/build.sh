@@ -85,4 +85,3 @@ grep -q 'sbin/init' "$out_dir/tar-list.txt"
   cat "$out_dir/tar-list.txt"
 } > "$out_dir/manifest.txt"
 cat "$out_dir/manifest.txt"
-

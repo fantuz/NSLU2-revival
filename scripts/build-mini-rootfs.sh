@@ -60,7 +60,7 @@ export KCONFIG_NOTIMESTAMP=1
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
   sed -i '/^CONFIG_SH_IS_NONE=/d; /^# CONFIG_SH_IS_NONE is not set$/d' .config
-  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig </dev/null
+  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig < <(yes '')
   grep -Fxq 'CONFIG_STATIC=y' .config
   grep -Fxq 'CONFIG_ASH=y' .config
   grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
@@ -128,4 +128,3 @@ tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
 } > "$out/manifest.txt"
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
-
