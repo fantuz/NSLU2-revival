@@ -11,14 +11,29 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 
 toolchain_file=openwrt-toolchain-25.12.5-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
-toolchain_url="https://downloads.openwrt.org/releases/25.12.5/targets/ixp4xx/generic/$toolchain_file"
 toolchain_sha=12e7da4cebbb2f14bde1ad57575ba5388c5b53d16bb4efc7fb4cfd91176d49e6
 busybox_file=busybox-1.37.0.tar.bz2
 busybox_sha=3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
 
-wget --https-only --tries=5 --timeout=30 --continue --progress=dot:giga \
-  --output-document="$work/$toolchain_file" "$toolchain_url"
-printf '%s  %s\n' "$toolchain_sha" "$work/$toolchain_file" | sha256sum -c -
+# The primary CDN has produced truncated connections on hosted runners. Resume
+# the same checksum-pinned archive across OpenWrt's archive and mirror hosts.
+toolchain_ok=0
+for base in \
+  https://archive.openwrt.org/releases/25.12.5/targets/ixp4xx/generic \
+  https://openwrt.mirror.garr.it/mirrors/openwrt/releases/25.12.5/targets/ixp4xx/generic \
+  https://mirror.sjtu.edu.cn/openwrt/releases/25.12.5/targets/ixp4xx/generic \
+  https://downloads.openwrt.org/releases/25.12.5/targets/ixp4xx/generic; do
+  toolchain_url="$base/$toolchain_file"
+  if wget --https-only --tries=3 --timeout=30 --continue --progress=dot:giga \
+      --output-document="$work/$toolchain_file" "$toolchain_url"; then
+    if printf '%s  %s\n' "$toolchain_sha" "$work/$toolchain_file" | sha256sum -c -; then
+      toolchain_ok=1
+      break
+    fi
+    rm -f "$work/$toolchain_file"
+  fi
+done
+test "$toolchain_ok" -eq 1
 
 busybox_url=https://www.busybox.net/downloads/busybox-1.37.0.tar.bz2
 if ! curl --fail --location --retry 3 --silent --show-error --output "$work/$busybox_file" "$busybox_url"; then
@@ -112,3 +127,4 @@ tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
 } > "$out/manifest.txt"
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
+
