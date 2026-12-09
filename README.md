@@ -24,18 +24,18 @@
 
 A proof of concept for running a recent Linux kernel on an original Linksys NSLU2 (Intel IXP420, 32 MiB RAM, 8 MiB flash) with its root filesystem on USB. This repository records sources, repeatable procedures, firmware provenance, and observed results.
 
-## Status — 2026-12-09
+## Status — 2026-12-10
 
 | Item | Evidence and limit |
 | --- | --- |
 | Modern Linux on our NSLU2 | RedBoot handed off with `exec 0x01000000`. Linux 6.12.33 identified the Linksys NSLU2 and 32 MiB RAM, executed RAM `/init`, and started BusyBox. [Hardware record](tests/ram-boot-2026-12-09.md). |
 | Boot control | OEM RedBoot 1.92 was caught over Ethernet, a TFTP RAM load was checked, and serial output works at 115200 8N1. Serial V2 reached its ready marker, but repeated blank received lines prevented a reliable input shell. [Progress ledger](docs/progress.md). |
-| RAM network console | The first board trial proved NPE-B/Ethernet, static fallback at `192.168.0.77`, ping, and TCP 2323. That image exposed missing BusyBox devpts support; the PTY-corrected artifact passes CI, but a DHCP lease and corrected token-gated board shell remain unverified. [Build and hardware record](tests/ram-network-build-2026-12-09.md). |
-| USB root | The expendable Cruzer Blade was prepared with the published OpenWrt ext4 rootfs and detected as `sda: sda1` during a modern RAM boot. No USB-root mount or full OpenWrt userspace boot is verified. The original Debian media remains set aside. [Preparation record](tests/usb-rootfs-prep-2026-12-08.md). |
+| RAM network console | Hardware-accepted artifact 16320423392 restores factory MAC `00:14:bf:62:ce:c2` before router DHCP, waits for CRNG readiness, then starts the token-gated PTY shell. Unit A received `192.168.2.177/24` and completed an authenticated interactive session with 16,584 kB available memory. [Corrected hardware record](tests/network-probe-factory-mac-crng-hardware-2026-12-09.md). |
+| USB root | The expendable Cruzer Blade now enumerates reliably both by hotplug and at boot as exactly `sda` plus `sda1` (`8:0`/`8:1`) without USB errors. The current RAM probe deliberately lacks block nodes, so no filesystem was opened; read-only inspection and USB-root boot remain unverified. The original Debian media remains set aside. [Progress ledger](docs/progress.md). |
 | Other candidates | APEX, NetBSD, and small-OS experiments were built or inspected offline; they have not been booted on this unit. [Offline record](tests/offline-build-2026-12-08.md). |
 | Preservation | No experimental image has been written to NSLU2 flash. RedBoot is functional; this project has not changed SysConf. |
 
-The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), optional persistent boot/recovery (M5), and qualified tiny-appliance service profiles (M6). The next action is the [corrected RAM network trial](docs/ram-network-probe.md) with both USB ports empty and receive-only serial.
+The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), optional persistent boot/recovery (M5), and qualified tiny-appliance service profiles (M6). M2 is now accepted on Unit A. The next action is a dedicated read-only USB inspection initramfs with explicit block nodes, identity checks, and an ext4 `ro,noload` mount before any writable-root trial.
 ## Project files
 
 - [Roadmap and milestones](docs/roadmap.md): goals, acceptance evidence, and integration rules.
