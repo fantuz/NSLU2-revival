@@ -64,7 +64,7 @@ grep -Fqx "LINUX_VERSION-$OPENWRT_KERNEL_PATCHVER = $kernel_release_suffix" \
     "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER"
 grep -Fqx "LINUX_KERNEL_HASH-$OPENWRT_KERNEL_VERSION = $OPENWRT_KERNEL_SHA256" \
     "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER"
-grep -Fq "default $OPENWRT_GCC_VERSION" "$work_dir/toolchain/gcc/Config.version"
+grep -Fq "default \"$OPENWRT_GCC_VERSION\"" "$work_dir/toolchain/gcc/Config.version"
 grep -Fq 'define Device/linksys_nslu2' "$work_dir/target/linux/ixp4xx/image/Makefile"
 grep -Fq 'KERNEL := kernel-bin | append-dtb' "$work_dir/target/linux/ixp4xx/image/Makefile"
 
