@@ -24,6 +24,14 @@ redboot = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(redboot)
 
 
+class RecordingConnection:
+    def __init__(self) -> None:
+        self.sent = []
+
+    def sendall(self, data: bytes) -> None:
+        self.sent.append(data)
+
+
 class CatchRedBootTests(unittest.TestCase):
     def test_trace_creates_unique_local_jsonl_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -198,14 +206,72 @@ class CatchRedBootTests(unittest.TestCase):
         self.assertFalse(caught)
         self.assertIn("RedBoot> boot;exec", output.getvalue())
 
+    def test_console_requires_version_response_before_input(self) -> None:
+        connection = RecordingConnection()
+        telnet = redboot.TelnetFilter()
+        with patch.object(redboot, "receive_prompt", return_value=False) as receive, \
+             patch("builtins.input") as read_input, \
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(redboot.console(connection, telnet))
+        self.assertEqual(connection.sent, [b"version\r"])
+        self.assertIs(receive.call_args.args[0], connection)
+        self.assertIs(receive.call_args.args[1], telnet)
+        read_input.assert_not_called()
+
+    def test_console_load_wait_and_exec_handoff_on_same_socket(self) -> None:
+        connection = RecordingConnection()
+        telnet = redboot.TelnetFilter()
+        output = io.StringIO()
+        errors = io.StringIO()
+        replies = iter((True, True, False))
+        waits = []
+
+        def fake_receive(_connection, _telnet, deadline, **_kwargs):
+            waits.append(deadline - time.monotonic())
+            return next(replies)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(redboot, "TRACE_DIRECTORY", Path(directory)):
+                trace = redboot.TraceLog.create()
+            try:
+                with patch.object(redboot, "receive_prompt", side_effect=fake_receive) as receive, \
+                     patch("builtins.input", side_effect=["load -r image.bin", "exec"]), \
+                     contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                    self.assertTrue(redboot.console(connection, telnet, trace=trace))
+            finally:
+                trace.close()
+            trace_text = trace.path.read_text(encoding="utf-8")
+        self.assertEqual(connection.sent, [b"version\r", b"load -r image.bin\r", b"exec\r"])
+        self.assertEqual(receive.call_count, 3)
+        self.assertGreater(waits[1], 59)
+        self.assertGreater(waits[2], 9)
+        self.assertIn("Check serial output for the boot result", output.getvalue())
+        self.assertEqual(errors.getvalue(), "")
+        self.assertNotIn("image.bin", trace_text)
+        self.assertIn('"kind": "load"', trace_text)
+        self.assertIn('"kind": "exec"', trace_text)
+
+    def test_console_quit_is_local(self) -> None:
+        connection = RecordingConnection()
+        with patch.object(redboot, "receive_prompt", return_value=True), \
+             patch("builtins.input", return_value="quit"), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(redboot.console(connection, redboot.TelnetFilter()))
+        self.assertEqual(connection.sent, [b"version\r"])
+
+    def test_main_console_receives_caught_socket(self) -> None:
+        client, server = socket.socketpair()
+        telnet = redboot.TelnetFilter()
+        with server, patch.object(redboot, "catch", return_value=(client, telnet)), \
+             patch.object(redboot, "console", return_value=True) as console, \
+             patch.object(sys, "argv", ["catch-redboot.py", "--host", "127.0.0.1", "--console"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(redboot.main(), 0)
+        console.assert_called_once_with(client, telnet, trace=None)
+        self.assertEqual(client.fileno(), -1)
+
     def test_inventory_rejects_flash_erase(self) -> None:
-        class RecordingConnection:
-            def __init__(self) -> None:
-                self.sent = []
-
-            def sendall(self, data: bytes) -> None:
-                self.sent.append(data)
-
         connection = RecordingConnection()
         output = io.StringIO()
         with patch("builtins.input", side_effect=["fis erase", "quit"]):

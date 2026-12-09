@@ -2,7 +2,7 @@
 
 **Status:** the helper caught RedBoot on one NSLU2; see the [first hardware session](../tests/redboot-first-session-2026-12-08.md).
 
-The stock NSLU2 RedBoot briefly accepts Telnet at `192.168.0.1:9000` after power-on, regardless of the Linux address. The [NSLU2-Linux procedure](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) races that short window and sends Ctrl-C. [`catch-redboot.py`](../scripts/catch-redboot.py) automates only those two actions, then accepts a limited set of read-only inventory commands. It does not flash anything or invoke TFTP.
+The stock NSLU2 RedBoot briefly accepts Telnet at `192.168.0.1:9000` after power-on, regardless of the Linux address. The [NSLU2-Linux procedure](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) races that short window and sends Ctrl-C. [`catch-redboot.py`](../scripts/catch-redboot.py) automates those two actions, then defaults to a limited read-only inventory. It does not flash anything or invoke TFTP automatically.
 
 ## Host setup
 
@@ -27,6 +27,14 @@ python3 scripts/catch-redboot.py --expect-source 192.168.0.2 --timeout 90
 ```
 
 Power on normally, **without holding Reset**. The script repeatedly attempts the Telnet connection and sends Ctrl-C as soon as it connects. Success is a `RedBoot>` prompt followed by `inventory>`. On the OEM RedBoot 1.92 observed so far, use `help`, `version`, and `ip_address` for a read-only inventory. This build rejects `fis list` and does not implement `fconfig -l`, although the helper allows those read-only commands for other RedBoot variants. `quit` closes the connection but leaves RedBoot halted; power-cycle the unit when finished. The helper rejects commands outside its read-only list.
+
+To continue directly into a command console on the **same caught TCP connection**, add `--console`:
+
+```sh
+python3 scripts/catch-redboot.py --expect-source 192.168.0.2 --timeout 90 --trace --console
+```
+
+After the catch, the helper sends the read-only `version` command and requires a returning `RedBoot>` prompt to confirm the connection still responds. It then accepts commands you type without requiring `quit` or a second Telnet session. The console is unrestricted; use the RAM-only `load`, `cksum`, and `exec` sequence from the [TFTP playbook](tftp-boot.md), and do not type flash-writing commands. `quit` or `exit` still closes the local helper. After `exec`, RedBoot normally hands control to the kernel, so the network console may stop responding.
 
 Before waiting, the helper prints the host source address selected by its route probe. The optional `--expect-source` check stops before power-on if it is not `192.168.0.2`. On success it reports the TCP connection attempt, elapsed time, and number of Ctrl-C bytes sent. On timeout it reports TCP attempts, successful connections, boot countdowns seen, Ctrl-C bytes sent, and the last socket error. If there were no TCP connections, check `ip route get 192.168.0.1` and `ip neigh show 192.168.0.1 dev enp1s0`, then check the switch path. If TCP connected but no stable prompt appeared, repeat with the serial adapter fully detached. The helper waits briefly to confirm a stable interactive prompt, since an automatic boot command can also print `RedBoot>`.
 
