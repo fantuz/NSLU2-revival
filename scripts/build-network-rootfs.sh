@@ -193,7 +193,7 @@ cat > "$stage/sbin/ram-login" <<'EOF'
 # One boot-local token is printed only on serial output.
 IFS= read -r expected </tmp/nslu2-token || exit 1
 case "$expected" in '') exit 1 ;; esac
-printf 'NSLU2 RAM diagnostic token: '
+echo 'NSLU2 RAM diagnostic token (paste, then press Enter):'
 IFS= read -r entered || exit 1
 case "$entered" in
   "$expected") exec /bin/sh -i ;;
