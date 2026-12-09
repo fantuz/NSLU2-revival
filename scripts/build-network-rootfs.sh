@@ -164,12 +164,25 @@ telnetd -F -b "$active_ip" -p 2323 -l /sbin/ram-login &
 telnet_pid=$!
 sleep 2
 if kill -0 "$telnet_pid" 2>/dev/null; then
+  listener_state=listening
   echo "NSLU2_NET_LISTENING: $active_ip:2323"
 else
+  listener_state=dead
   echo 'NSLU2_NET_TELNET_FAILED'
   dmesg
 fi
-while :; do sleep 30; echo "NSLU2_NET_HEARTBEAT: $active_ip"; done
+# The first hardware trial lost the one-shot userspace lines but retained later
+# heartbeats. Repeat all data needed to recover the gated network session on
+# output-only serial. The random token is still never sent over the network.
+while :; do
+  sleep 30
+  if kill -0 "$telnet_pid" 2>/dev/null; then
+    listener_state=listening
+  else
+    listener_state=dead
+  fi
+  echo "NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token"
+done
 EOF
 chmod 0755 "$stage/sbin/init"
 sh -n "$stage/sbin/init"
