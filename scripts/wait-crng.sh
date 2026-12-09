@@ -9,9 +9,9 @@ wait_seconds=${NSLU2_CRNG_WAIT_SECONDS:-5}
 
 while :; do
   entropy=
-  # sysctl/procfs attributes may terminate a short read without a newline.
-  # cat reads the whole attribute in one request; command substitution removes
-  # its optional trailing newline without treating EOF-after-data as failure.
+  # BusyBox ash read(1) uses one-byte reads, while numeric proc_dointvec
+  # attributes return EOF after a nonzero file position. cat requests the whole
+  # value at offset zero; command substitution removes its optional newline.
   entropy="$(cat "$entropy_file" 2>/dev/null)" || entropy=
   case "$entropy" in
     ''|*[!0123456789]*)
