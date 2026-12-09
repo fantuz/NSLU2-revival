@@ -20,7 +20,7 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, checks its applets under QEMU, and tests the complete token-gated Telnet/PTY session with a native BusyBox twin built from the same source and configuration. It also compares NPE-B byte-for-byte, verifies the `/dev/ptmx` symlink and devpts mount options, checks RAM bounds, and saves SHA-256 plus POSIX checksums. Use only [successful run 48305155916](https://github.com/fantuz/NSLU2-revival/actions/runs/48305155916) and [artifact 16285566332](https://github.com/fantuz/NSLU2-revival/actions/runs/48305155916/artifacts/16285566332). Runs 48231094105 and 48225503966 are superseded because their BusyBox lacked devpts PTY support.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, checks its applets under QEMU, and tests the complete token-gated Telnet/PTY session with a native BusyBox twin built from the same source and configuration. It also compares NPE-B byte-for-byte, verifies the `/dev/ptmx` symlink and devpts mount options, checks RAM bounds, and saves SHA-256 plus POSIX checksums. Use only [successful run 48306006015](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015) and [artifact 16285740900](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015/artifacts/16285740900). Runs 48231094105 and 48225503966 are superseded because their BusyBox lacked devpts PTY support.
 
 | RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
 | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download 48305155916 -R fantuz/NSLU2-revival \
+gh run download 48306006015 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
