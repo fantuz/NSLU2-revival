@@ -37,6 +37,7 @@ source "$lock_file"
 required_lock_values=(
     OPENWRT_REPOSITORY OPENWRT_COMMIT OPENWRT_KERNEL_PATCHVER
     OPENWRT_KERNEL_VERSION OPENWRT_KERNEL_SHA256 OPENWRT_GCC_VERSION
+    OPENWRT_KERNEL_BUILD_USER OPENWRT_KERNEL_BUILD_HOST
     OPENWRT_TARGET OPENWRT_SUBTARGET OPENWRT_DEVICE
 )
 for name in "${required_lock_values[@]}"; do
@@ -48,6 +49,16 @@ done
     echo "This script packages only ixp4xx/generic/linksys_nslu2" >&2
     exit 2
 }
+[[ "$OPENWRT_KERNEL_BUILD_USER" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    echo "Invalid pinned kernel build user" >&2
+    exit 2
+}
+[[ "$OPENWRT_KERNEL_BUILD_HOST" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    echo "Invalid pinned kernel build host" >&2
+    exit 2
+}
+export KBUILD_BUILD_USER="$OPENWRT_KERNEL_BUILD_USER"
+export KBUILD_BUILD_HOST="$OPENWRT_KERNEL_BUILD_HOST"
 
 if [[ ! -e "$work_dir" ]]; then
     mkdir -p "$work_dir"
@@ -114,6 +125,8 @@ assert_config 'CONFIG_TARGET_ixp4xx_generic_DEVICE_linksys_nslu2=y'
 assert_config 'CONFIG_TARGET_BOARD="ixp4xx"'
 assert_config 'CONFIG_TARGET_SUBTARGET="generic"'
 assert_config 'CONFIG_TARGET_PROFILE="DEVICE_linksys_nslu2"'
+assert_config "CONFIG_KERNEL_BUILD_USER=\"$OPENWRT_KERNEL_BUILD_USER\""
+assert_config "CONFIG_KERNEL_BUILD_DOMAIN=\"$OPENWRT_KERNEL_BUILD_HOST\""
 
 make -C "$work_dir" -j"$jobs" download
 make -C "$work_dir" -j"$jobs" BUILD_LOG=1 tools/install
@@ -160,6 +173,8 @@ python3 "$repo_root/scripts/package-openwrt-kernel.py" \
     --out-dir "$out_dir" \
     --kernel-version "$OPENWRT_KERNEL_VERSION" \
     --gcc-version "$OPENWRT_GCC_VERSION" \
+    --build-user "$OPENWRT_KERNEL_BUILD_USER" \
+    --build-host "$OPENWRT_KERNEL_BUILD_HOST" \
     --openwrt-commit "$OPENWRT_COMMIT"
 
 (cd "$out_dir" && sha256sum -c sha256.txt)
