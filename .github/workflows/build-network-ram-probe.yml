@@ -124,6 +124,14 @@ jobs:
           grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-ready.txt
           ! grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-rootfs/crng-ready.txt
 
+          # A procfs/sysctl read can end at EOF without a line delimiter.
+          # The old shell-read path cleared the assigned bytes on that status.
+          printf '256' | sudo tee "$entropy_file" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-eof-after-data.txt 2>&1
+          grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-eof-after-data.txt
+
           printf '1024\n' | sudo tee "$entropy_file" >/dev/null
           sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
             'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
@@ -265,6 +273,8 @@ jobs:
           grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-probe/wait-crng
           grep -Fq 'NSLU2_NET_CRNG_READY' out/network-probe/wait-crng
           grep -Fq 'NSLU2_NET_CRNG_FATAL' out/network-probe/wait-crng
+          grep -Fq 'entropy="$(cat "$entropy_file" 2>/dev/null)" || entropy=' out/network-probe/wait-crng
+          ! grep -Fq 'read -r entropy' out/network-probe/wait-crng
           grep -Fq 'bound|renew)' out/network-probe/udhcpc.script
           grep -Fq 'NSLU2_NET_DHCP_BOUND' out/network-probe/udhcpc.script
           grep -Fq 'NSLU2_NET_STATIC_FALLBACK' out/network-probe/init.txt
