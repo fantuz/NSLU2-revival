@@ -61,8 +61,8 @@ elif [[ -d "$work_dir/.git" ]]; then
         echo "Existing work tree is $actual_commit, expected $OPENWRT_COMMIT" >&2
         exit 2
     }
-    [[ -z "$(git -C "$work_dir" status --porcelain --untracked-files=no)" ]] || {
-        echo "Existing OpenWrt work tree has tracked changes; refusing to reset it" >&2
+    [[ -z "$(git -C "$work_dir" status --porcelain --untracked-files=all)" ]] || {
+        echo "Existing OpenWrt work tree has changes or untracked files; refusing to build it" >&2
         exit 2
     }
 else
