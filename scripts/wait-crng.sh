@@ -17,13 +17,20 @@ while :; do
       ;;
   esac
 
-  case $((entropy >= 256)) in
-    1)
+  normalized_entropy="$(echo "$entropy" | sed 's/^0*//')"
+  case "$normalized_entropy" in
+    '') normalized_entropy=0 ;;
+  esac
+  # After leading zeros are removed, these patterns are exactly 0..255.
+  # Every other validated decimal string is therefore >= 256.
+  case "$normalized_entropy" in
+    [0123456789]|[0123456789][0123456789]|[01][0123456789][0123456789]|2[01234][0123456789]|25[012345])
+      echo "NSLU2_NET_CRNG_WAIT: entropy=$entropy"
+      sleep "$wait_seconds"
+      ;;
+    *)
       echo "NSLU2_NET_CRNG_READY: entropy=$entropy"
       exit 0
       ;;
   esac
-
-  echo "NSLU2_NET_CRNG_WAIT: entropy=$entropy"
-  sleep "$wait_seconds"
 done
