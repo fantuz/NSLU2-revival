@@ -1,4 +1,4 @@
-name: Build experimental NSLU2 RAM initramfs probe
+name: Build NSLU2 serial v2 RAM probe
 
 on:
   push:
@@ -21,33 +21,37 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y device-tree-compiler cpio
-      - name: Download verified LED mini rootfs artifact
+      - name: Download verified serial v2 rootfs artifact
         uses: actions/download-artifact@v4
         with:
           name: nslu2-busybox-mini-rootfs
-          run-id: 48051720602
+          run-id: 48219954020
           github-token: ${{ github.token }}
-          path: out/mini-rootfs-led
+          path: out/mini-rootfs-serial-v2
       - name: Fetch and extract matching published kernel
         run: bash scripts/prepare-mini-os.sh openwrt
       - name: Build and validate RAM-only probe
         run: |
           python3 scripts/make-ram-probe.py \
             --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
-            --mini-rootfs out/mini-rootfs-led/mini-rootfs.tar.gz \
+            --mini-rootfs out/mini-rootfs-serial-v2/mini-rootfs.tar.gz \
             --out out/ram-probe
       - name: Validate cpio contents and record RedBoot checksums
         run: |
-          cpio -it < out/ram-probe/mini-initramfs.cpio | tee out/ram-probe/cpio-list.txt
+          cpio -it < out/ram-probe/nslu2-serial-v2-initramfs.cpio | tee out/ram-probe/cpio-list.txt
           grep -Fxq init out/ram-probe/cpio-list.txt
           grep -Fxq bin/sh out/ram-probe/cpio-list.txt
           grep -Fxq dev/console out/ram-probe/cpio-list.txt
-          (cd out/ram-probe && cksum mini-initramfs.cpio openwrt-ram-init-kernel.bin | tee posix-cksum.txt)
+          cpio -i --to-stdout init < out/ram-probe/nslu2-serial-v2-initramfs.cpio > out/ram-probe/init.txt
+          sh -n out/ram-probe/init.txt
+          grep -Fq NSLU2_SERIAL_READY_V2 out/ram-probe/init.txt
+          ! grep -Fq 'if [ "$request"' out/ram-probe/init.txt
+          (cd out/ram-probe && cksum nslu2-serial-v2-initramfs.cpio nslu2-serial-v2-kernel.bin | tee posix-cksum.txt)
       - name: Save manifest and candidate images
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nslu2-experimental-ram-initramfs-probe
+          name: nslu2-serial-v2-ram-probe
           path: out/ram-probe/
           if-no-files-found: warn
 

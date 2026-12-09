@@ -55,7 +55,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG; do
+  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -72,6 +72,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_SLEEP=y' .config
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
+  grep -Fxq 'CONFIG_SETSID=y' .config
   cp .config "$out/busybox.config"
   make -j2 ARCH=arm CROSS_COMPILE="$prefix" busybox
   make ARCH=arm CROSS_COMPILE="$prefix" CONFIG_PREFIX="$work/rootfs" install
@@ -104,17 +105,34 @@ done
 # remount the USB root read-only to make a later forced stop less disruptive.
 mount -o remount,ro / 2>/dev/null || :
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
-exec </dev/console >/dev/console 2>&1
-echo 'NSLU2 mini rootfs reached userspace; LED probe attempted'
-uname -a
-cat /proc/meminfo
+# Keep PID 1 alive without repeatedly spawning a shell if serial input closes.
+# /dev/console is suitable for boot messages, but not an interactive tty.
+exec </dev/null >/dev/console 2>&1
+# Keep the accepted request out of this banner so serial feedback cannot
+# accidentally open a shell. A quiet console is expected while waiting.
+echo 'NSLU2_SERIAL_READY_V2: waiting for serial command'
 export PS1='NSLU2# '
 while :; do
-  /bin/sh -i
-  sleep 1
+  if IFS= read -r request </dev/ttyS0; then
+    # This minimal BusyBox has no external '[' applet; case is an ash keyword.
+    case "$request" in
+      shell)
+        /bin/busybox setsid /bin/sh -c 'exec /bin/sh -i </dev/ttyS0 >/dev/ttyS0 2>&1'
+        echo 'NSLU2_SERIAL_READY_V2: waiting for serial command'
+        ;;
+      *)
+        # Serial noise or reflected output must not produce an error flood.
+        sleep 1
+        ;;
+    esac
+  else
+    # A disconnected or unavailable serial input must not spin or reboot.
+    sleep 30
+  fi
 done
 EOF
 chmod 0755 "$stage/sbin/init"
+sh -n "$stage/sbin/init"
 sudo mknod -m 600 "$stage/dev/console" c 5 1
 sudo mknod -m 666 "$stage/dev/null" c 1 3
 sudo mknod -m 600 "$stage/dev/ttyS0" c 4 64

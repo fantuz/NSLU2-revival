@@ -1,66 +1,64 @@
-# Experimental RAM-only initramfs LED probe
+# NSLU2 serial-v2 RAM probe
 
-**Status:** offline build and validation passed. In the first NSLU2 hardware attempt, both RedBoot RAM checksums matched, but the old blinking orange/red status LED pattern and dark disk LEDs persisted after `exec`; the expected LED marker did not appear. Kernel entry and `/init` execution remain unconfirmed. See the [hardware test log](https://github.com/fantuz/NSLU2-revival/blob/main/tests/ram-initramfs-probe-first-boot-2026-12-08.md). This procedure writes **nothing to NSLU2 flash** and uses **no USB key**. It is a way to distinguish a kernel or RAM-userspace failure from the unresolved USB-root failure when no serial adapter is available.
+**Status (2026-12-09):** The earlier gated probe booted Linux 6.12.33 and printed `NSLU2_SERIAL_READY`, then stayed quiet with receive-only serial. When adapter TX was connected, every received line triggered `/init: line 26: [: not found`: the minimal BusyBox had no `[` applet. Changing PuTTY flow control to **None** stopped that flood. The [hardware record](../tests/ram-boot-2026-12-09.md) preserves the observations. This v2 probe replaces `[` with the ash `case` keyword, omits the memory dump, and gives the image and serial marker distinct names. Its [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48220279557) passed; **v2 still needs a board trial**.
 
-The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48057236310) produced an [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48057236310/artifacts/16166023112) containing `mini-initramfs.cpio`, `openwrt-ram-init-kernel.bin`, `manifest.txt`, `cpio-list.txt`, and `posix-cksum.txt`. The inputs were the previously verified 2025 OpenWrt raw NSLU2 kernel and the static big-endian [LED mini rootfs](mini-rootfs.md). The newc cpio is **uncompressed** because this kernel has `CONFIG_BLK_DEV_INITRD=y` but no `CONFIG_RD_*` decompressors. Its `/init` is the mini rootfs's LED-aware init script. The patched appended device tree supplies `linux,initrd-start` and `linux,initrd-end`; RedBoot's `exec -r/-s` ATAG route is not used because `CONFIG_ARM_ATAG_DTB_COMPAT` is disabled. [Pinned kernel config](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/ixp4xx/config-6.12), [generic config](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/generic/config-6.12)
+These are **RAM-only test files, never flash images**. Keep the original Debian key aside and leave both USB ports empty for the first v2 trial. The cpio provides `/init`; the patched appended device tree passes its RAM range to the OpenWrt Linux 6.12 kernel. The [builder](../scripts/make-ram-probe.py) checks load windows below RedBoot's free-RAM ceiling.
 
-The kernel tries `/init` from initramfs before the normal root-device mount; it calls `prepare_namespace()` only when `/init` is unavailable. Thus the original device-tree `root=/dev/sda1 rootwait` should not wait for USB when this cpio has unpacked successfully. [Linux v6.12 `init/main.c`](https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux/+/refs/tags/v6.12/init/main.c)
+The [static BusyBox rootfs build](https://github.com/fantuz/NSLU2-revival/actions/runs/48219954020) supplies `/bin/sh`, `sleep`, and `setsid`. V2's `/init` prints `NSLU2_SERIAL_READY_V2: waiting for serial command` once. It reads `/dev/ttyS0` and opens an interactive shell only for the exact lowercase line `shell`. Other complete lines are silently ignored with a one-second pause; closed input sleeps for 30 seconds. The ready banner does not contain the trigger word.
 
-## Measured bounds and exact files
+## Download and verify
 
-| Item | Value |
-| --- | --- |
-| Decompressed XZ kernel `Image` | 11,038,520 bytes, placed by ARM `AUTO_ZRELADDR` at approximately `0x00008000–0x00a8ef37` on this zero-based RAM board |
-| Extra guard after measured `Image` | 2 MiB, ending `0x00c8ef37` before the zImage at `0x01000000` |
-| Patched kernel | 3,141,223 bytes at `0x01000000–0x012fee66`; SHA-256 `ee904e2d2100f65902b3425da7777a09e56b2befca66efc91f1ed92184b2890d`; POSIX `cksum` `3039644732 3141223` |
-| Uncompressed cpio | 186,312 bytes at `0x01d00000–0x01d2d7c7`; SHA-256 `adf1b9c30323ce6006d34b6a23b6e7ac885bd1b9f00dadeae1222e6c7294829b`; POSIX `cksum` `389757106 186312` |
-| RedBoot-reported free RAM ceiling | `0x01ff3000`; both load ranges are below it |
+The [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48220279557/artifacts/16245211637) contains these two boot files, `init.txt`, a manifest, cpio listing, and POSIX checksums.
 
-The builder [checks these ranges](../scripts/make-ram-probe.py) and CI also listed the cpio with `cpio -it`, confirming `init`, `bin/sh`, and `dev/console`. ARM zImage relocation depends on overlap with the decompressed kernel; these measured regions do not overlap. [How ARM32 Linux decompresses](https://people.kernel.org/linusw/how-the-arm32-linux-kernel-decompresses). These offline checks **do not prove hardware success**.
+| File | RAM load and size | SHA-256 | POSIX `cksum` |
+| --- | --- | --- | --- |
+| `nslu2-serial-v2-initramfs.cpio` | `0x01d00000–0x01d2df5f`, 188,256 bytes (`0x0002df60`) | `15d8240453961bf40fadcba4e7ac49702d992311f7d7c2a10e21fccc67e0f7ca` | `1836557800 188256` |
+| `nslu2-serial-v2-kernel.bin` | `0x01000000–0x012fee66`, 3,141,223 bytes (`0x002fee67`) | `1f714c2c40d8c1b9d9a5c6a6862a5aca6a41e4d2fed68da99ffd69b880042344` | `2445685284 3141223` |
 
-## Download and verify on the Linux TFTP host
-
-From the cloned repository, with GitHub CLI authentication if necessary:
+On the Linux TFTP host, from the repository clone:
 
 ```sh
-mkdir -p out/ram-initramfs-probe
-gh run download 48057236310 -R fantuz/NSLU2-revival \
-  -n nslu2-experimental-ram-initramfs-probe -D out/ram-initramfs-probe
-cd out/ram-initramfs-probe
-printf '%s  %s\n' adf1b9c30323ce6006d34b6a23b6e7ac885bd1b9f00dadeae1222e6c7294829b mini-initramfs.cpio | sha256sum -c -
-printf '%s  %s\n' ee904e2d2100f65902b3425da7777a09e56b2befca66efc91f1ed92184b2890d openwrt-ram-init-kernel.bin | sha256sum -c -
-cksum mini-initramfs.cpio openwrt-ram-init-kernel.bin
+mkdir -p out/serial-v2
+gh run download 48220279557 -R fantuz/NSLU2-revival \
+  -n nslu2-serial-v2-ram-probe -D out/serial-v2
+cd out/serial-v2
+printf '%s  %s\n' 15d8240453961bf40fadcba4e7ac49702d992311f7d7c2a10e21fccc67e0f7ca nslu2-serial-v2-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' 1f714c2c40d8c1b9d9a5c6a6862a5aca6a41e4d2fed68da99ffd69b880042344 nslu2-serial-v2-kernel.bin | sha256sum -c -
+cksum nslu2-serial-v2-initramfs.cpio nslu2-serial-v2-kernel.bin
+cat init.txt
+sudo install -m 0644 nslu2-serial-v2-initramfs.cpio /srv/tftp/nslu2-serial-v2-initramfs.cpio
+sudo install -m 0644 nslu2-serial-v2-kernel.bin /srv/tftp/nslu2-serial-v2-kernel.bin
 ```
 
-The SHA-256 checks must both say `OK`, and `cksum` must match the table above. These are **new** checksums; the original unpatched kernel's `970996322` is not expected for this modified kernel. If `gh` is unavailable, download the artifact ZIP from the CI page, extract its contents into `out/ram-initramfs-probe`, and run the same checks.
+Both SHA-256 checks must say `OK`; POSIX checksums must match the table. Keep the known-working TFTP service on `192.168.0.2:69`. The filenames distinguish this revision from the earlier `mini-initramfs.cpio` and output-only marker files.
 
-Copy the checked files into the existing TFTP root, while the original published kernel stays separately available:
+## RedBoot and serial capture
+
+Power off before adjusting UART leads. The [NSLU2 J2 pinout](https://www.rigacci.org/wiki/doku.php/doc/appunti/hardware/nslu2#serial_port_pinout) is pin 2 = board RX (adapter TX), pin 3 = board TX (adapter RX), pin 4 = ground, and pin 1 = 3.3 V (leave unconnected). Use a 3.3 V TTL adapter with adapter VCC disconnected. In PuTTY set **115200, 8N1, Flow control = None** and enable **Session → Logging → All session output** with a new filename. [PuTTY serial settings](https://the.earth.li/~sgtatham/putty/0.81/htmldoc/Chapter4.html)
+
+Use the locally saved delayed-catch helper from [PR #6](https://github.com/fantuz/NSLU2-revival/pull/6). Run it interactively through `tee` from the Linux repo root, before powering on:
 
 ```sh
-sudo install -m 0644 mini-initramfs.cpio /srv/tftp/mini-initramfs.cpio
-sudo install -m 0644 openwrt-ram-init-kernel.bin /srv/tftp/openwrt-ram-init-kernel.bin
+cd ~/NSLU2-revival
+mkdir -p out/diagnostics
+(set -o pipefail; python3 -u scripts/catch-redboot-delayed.py --timeout 90 --expect-source 192.168.0.2 --console 2>&1 | tee "out/diagnostics/redboot-serial-v2-$(date +%Y%m%d-%H%M%S).log")
 ```
 
-Keep the existing TFTP server bound to host `192.168.0.2:69`. No DHCP server or router is needed after RedBoot, because the mini init does not configure Ethernet. A direct NSLU2-to-host Ethernet link or isolated switch works for TFTP.
-
-## Load into RAM, then observe
-
-With NSLU2 power **off**, remove all USB keys; preserve the original key separately. Start `python3 scripts/catch-redboot.py --timeout 90` **before** powering on. At `inventory>`, type `quit`; reconnect with `telnet 192.168.0.1 9000`.
-
-Load the **cpio first**, then the **kernel last**. This makes plain `exec` use the last loaded kernel image rather than the cpio:
+At `console>`, load the cpio first and the kernel last:
 
 ```text
-load -r -b 0x01d00000 -h 192.168.0.2 mini-initramfs.cpio
-cksum -b 0x01d00000 -l 0x0002d7c8
-load -r -b 0x01000000 -h 192.168.0.2 openwrt-ram-init-kernel.bin
+load -r -b 0x01d00000 -h 192.168.0.2 nslu2-serial-v2-initramfs.cpio
+cksum -b 0x01d00000 -l 0x0002df60
+load -r -b 0x01000000 -h 192.168.0.2 nslu2-serial-v2-kernel.bin
 cksum -b 0x01000000 -l 0x002fee67
 ```
 
-The first RedBoot result must be `POSIX cksum = 389757106 186312`; the second must be `POSIX cksum = 3039644732 3141223`. The load ranges must match the table. **Do not `exec` if either check differs.** If both match, the experimental handoff is:
+Proceed only if RedBoot prints `1836557800 188256` and `2445685284 3141223`. Then run:
 
 ```text
-exec
+exec 0x01000000
 ```
 
-Allow a few minutes. The positive marker is **red status LED steady on plus both green disk LEDs steady on**. That would show this kernel entered the external RAM initramfs and executed `/init` without USB. The mini init intentionally produces no DHCP or SSH, so network silence is expected. A continuing orange/red heartbeat and dark disk LEDs is inconclusive: the handoff, DTB initrd properties, archive unpack, or init execution could have failed. In that case a 3.3 V serial log remains the decisive next step. Do not move USB devices or use flash-write commands during this test.
+Expect Linux 6.12 boot lines followed by `NSLU2_SERIAL_READY_V2: waiting for serial command`. There should be no automatic prompt or memory dump. With adapter TX attached and PuTTY flow control **None**, type `shell` and Enter once; if no response, try a fresh `shell` followed by Ctrl+J. A single `NSLU2#` prompt would establish bidirectional serial. Run `uname -a` as a read-only shell check; `exit` should return to the waiting marker without a prompt flood.
 
+If input does not work, keep the serial log. A powered-off adapter loopback test can isolate the PC transmit path: with the adapter detached from J2, connect adapter TX to adapter RX, set PuTTY local echo Off and flow control None, and type a few characters. Received characters should appear once. Remove the loopback and verify that adapter TX idles near +3.3 V relative to ground before reconnecting it to board J2 pin 2. Do not connect 5 V, RS-232 levels, or adapter VCC to J2.
