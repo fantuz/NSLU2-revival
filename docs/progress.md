@@ -1,0 +1,37 @@
+# Progress and evidence ledger
+
+This is the project status as of **2026-12-09**. It distinguishes physical NSLU2 observations from offline builds and untested plans. Update the dated [test records](../tests/) first, then reconcile this ledger and the [roadmap](roadmap.md).
+
+## Observed on the NSLU2
+
+| Date | Result | Evidence and limit |
+| --- | --- | --- |
+| 2026-12-08 | OEM RedBoot 1.92 was caught at `192.168.0.1:9000`; it reports 32 MiB RAM and 8 MiB flash. | [First session](../tests/redboot-first-session-2026-12-08.md). Flash partition contents were not inspected or changed. |
+| 2026-12-08 | TFTP loaded the published OpenWrt raw kernel into RAM; RedBoot POSIX checksum was `970996322 3141155`. | [Transfer record](../tests/tftp-ram-transfer-2026-12-08.md). This was a transfer check, not a boot. |
+| 2026-12-09 | `exec 0x01000000` booted Linux 6.12.33 on the Linksys NSLU2 and executed a BusyBox `/init` in RAM. The kernel detected 32 MiB, and the spare 8 GB Cruzer Blade appeared as `sda: sda1` after the RAM shell started. | [RAM boot record](../tests/ram-boot-2026-12-09.md). USB detection does not prove the ext4 root mounted. The first shell looped and flooded serial output. |
+| 2026-12-09 | A gated RAM probe reached `NSLU2_SERIAL_READY` and stayed quiet for about one minute with serial receive-only. A later TX-connected trial flooded with `/init: line 26: [: not found`; the missing `[` applet was found in the minimal BusyBox configuration. | [RAM boot follow-up](../tests/ram-boot-2026-12-09.md). The physical input/echo path was not established. |
+| 2026-12-09 | Serial V2 reached `NSLU2_SERIAL_READY_V2`, but PuTTY recorded repeated blank received lines and no usable shell input. | [Network-probe build record](../tests/ram-network-build-2026-12-09.md) records the V2 observation. It is not a working bidirectional serial console. |
+
+## Built and checked offline
+
+| Item | Evidence | Hardware status |
+| --- | --- | --- |
+| APEX second-stage loader and small ARMv5 big-endian probes | [Offline build record](../tests/offline-build-2026-12-08.md) | Compiled, not booted on this NSLU2. |
+| Published OpenWrt and NetBSD candidates | [Sources](sources.md), [offline record](../tests/offline-build-2026-12-08.md) | OpenWrt Linux 6.12.33 was subsequently RAM-booted; NetBSD has not been booted here. |
+| Spare-key OpenWrt ext4 root filesystem | [USB preparation record](../tests/usb-rootfs-prep-2026-12-08.md) | Archive verified and extracted on the Linux host; no successful NSLU2 USB-root mount is recorded. The original Debian media remains set aside. |
+| Output-only RAM marker fallback | [CI run 48226900756](https://github.com/fantuz/NSLU2-revival/actions/runs/48226900756), [playbook](output-only-ram-marker.md) | Its distinct builder and artifact are integrated into `main`. It prints a unique marker and heartbeat without serial input. **No hardware trial is recorded.** |
+| Corrected DHCP-first RAM network probe | [CI run 48225503966](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966), [build record](../tests/ram-network-build-2026-12-09.md), [playbook](ram-network-probe.md) | CI checked architecture, NPE-B firmware, initramfs layout, RAM bounds, and the token login under QEMU. **Ethernet, DHCP, Telnet, and a network shell are not yet verified on the board.** Use artifact `16247816986`; the earlier run `48224277541` is superseded. |
+
+## Open questions and next evidence
+
+1. **Network control:** with empty USB ports and serial receive-only, does the corrected RAM probe show `NSLU2_NET_ETH0_UP`, a DHCP lease on the home `192.168.2.0/24` network or the static `192.168.0.77` fallback, and a usable token-gated Telnet shell? Save both RedBoot checksums and the complete serial log.
+2. **USB root:** after network control works, can the expendable key's ext4 partition be mounted and used as root? The future minimal initramfs needs a `/dev/sda1` block node or device discovery; the current network probe does not mount USB.
+3. **Serial input:** why does connecting adapter TX cause repeated blank input/output? The software error amplifier was fixed, but no electrical cause has been proved. A controlled raw-byte capture is a fallback diagnostic.
+4. **Original media:** image the surviving old USB device before trying repairs. Do not use it for destructive experiments.
+5. **Kernel size:** obtain a reproducible kernel source/config and measure changes against the 11,038,520-byte decompressed published Image and actual boot memory. The published binary's exact `.config` is not known.
+
+## Repository integration checkpoint
+
+PRs [#1](https://github.com/fantuz/NSLU2-revival/pull/1), [#6](https://github.com/fantuz/NSLU2-revival/pull/6), [#7](https://github.com/fantuz/NSLU2-revival/pull/7), [#8](https://github.com/fantuz/NSLU2-revival/pull/8), and [#9](https://github.com/fantuz/NSLU2-revival/pull/9) were merged into `main` on 2026-12-09. The stacked path #1 → #7 → #9 was merged in dependency order. PR #8's older builder conflicted with serial V2; its marker builder was isolated as `scripts/make-marker-ram-probe.py`, preserving the V2 builder and its own reproducible output-only artifact. Compare the PR head ancestry and unique files after each merge as described in the [roadmap](roadmap.md).
+
+No project procedure has written an experimental image to the NSLU2 flash. A successful CI build is never marked as a successful hardware boot in this ledger.
