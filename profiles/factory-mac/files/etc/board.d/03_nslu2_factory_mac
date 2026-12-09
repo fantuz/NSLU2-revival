@@ -1,0 +1,24 @@
+#!/bin/sh
+
+. /lib/functions/uci-defaults.sh
+. /lib/functions/system.sh
+. /lib/functions/nslu2-factory-mac.sh
+
+[ "$(board_name)" = "linksys,nslu2" ] || exit 0
+
+board_config_update
+ucidef_set_interface_lan "eth0" "dhcp"
+
+factory_mac="$(mtd_get_mac_binary "RedBoot" 0x3ffb0)"
+if nslu2_factory_mac_is_valid "$factory_mac"; then
+	ucidef_set_interface_macaddr "lan" "$factory_mac"
+	ucidef_set_label_macaddr "$factory_mac"
+else
+	display_mac="$factory_mac"
+	[ -n "$display_mac" ] || display_mac="<empty>"
+	echo "NSLU2: refusing invalid factory MAC from RedBoot: $display_mac" >&2
+fi
+
+board_config_flush
+exit 0
+

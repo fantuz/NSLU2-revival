@@ -25,6 +25,7 @@ The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a ha
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
 - [Graceful front power button](docs/graceful-power-button.md): GPIO-based shutdown and safe reset-button policy for a persistent USB-root image.
+- [Optional factory-MAC profile](docs/openwrt-factory-mac.md): restore the per-unit RedBoot MAC in a future DHCP USB-root image without changing the reproducible baseline.
 - [Tiny-appliance service profiles](docs/service-profiles.md): recovery, DNS-filtering, and ChaosKey/time roles with architecture and memory gates.
 - [First Linux RAM boot](docs/first-linux-ram-boot.md): the original cold-USB trial procedure and observations.
 - [RAM initramfs probe](docs/ram-initramfs-probe.md): current serial V2 image and exact checksums.

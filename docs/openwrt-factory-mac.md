@@ -1,0 +1,122 @@
+# Optional OpenWrt factory-MAC profile
+
+The corrected RAM network probe proved the complete path from NPE-B firmware
+and Ethernet link through router DHCP and a remote BusyBox shell. It also
+exposed one persistent-image problem: Linux used the random locally
+administered address `96:9b:b5:12:76:19`, while this unit's RedBoot factory
+address is `00:14:bf:62:ce:c2`.
+
+This profile is an opt-in candidate for a future OpenWrt USB-root image. It is
+not applied to the reproducible Linux 6.18.66 baseline, the RAM probe, RedBoot,
+or any flash image.
+
+## What the profile does
+
+The rootfs overlay installs
+`/etc/board.d/03_nslu2_factory_mac`. On `linksys,nslu2` only, that script:
+
+1. sources OpenWrt's `/lib/functions/system.sh`;
+2. reads six bytes with
+   `mtd_get_mac_binary "RedBoot" 0x3ffb0`;
+3. accepts only an exact lowercase EUI-48 that is neither all-zero nor
+   all-`ff`, and whose first octet is a globally administered unicast value;
+4. keeps `lan` on `eth0` with DHCP;
+5. writes the accepted address to the generated `lan` configuration with
+   `ucidef_set_interface_macaddr` and to the board label with
+   `ucidef_set_label_macaddr`.
+
+An empty, short, malformed, multicast, or locally administered value is
+refused. The script reports the refusal and leaves the interface without a
+forced address; it never tries to repair flash.
+
+The accompanying kernel patch adds:
+
+    CONFIG_MTD_REDBOOT_PARTS_READONLY=y
+    # CONFIG_MTD_PARTITIONED_MASTER is not set
+
+The first setting makes the RedBoot, RedBoot Config, and FIS directory
+partitions read-only when the RedBoot parser identifies them. The second
+retains the safer default in which Linux does not also expose a writable master
+MTD device spanning the partitions. Neither setting writes flash.
+
+## Apply it to a separate checkout
+
+Use a clean checkout of pinned OpenWrt commit
+`8e9e284c88457c131d172d5bf57aa2b176affc64` that is separate from the
+baseline build directory:
+
+    scripts/apply-nslu2-factory-mac-profile.sh \
+      "$PWD/.work/openwrt-6.18.66-factory-mac"
+
+The apply script refuses the wrong commit, a dirty tree, or an existing
+overlay destination. It applies the two-line kernel patch and installs the
+board overlay. The resulting OpenWrt checkout is intentionally dirty. The
+baseline build script will reject it, which prevents this optional profile
+from changing the published baseline artifact by accident.
+
+For the intended safe persistent profile, resolve it together with the
+graceful power/reset policy:
+
+    {
+      cat kernel/openwrt-6.18.66/openwrt.seed.config
+      cat profiles/graceful-power/openwrt.config
+    } > .work/openwrt-6.18.66-factory-mac/.config
+    make -C .work/openwrt-6.18.66-factory-mac defconfig
+
+The MAC overlay does not install a button handler or change the graceful-power
+configuration. The combined image must still resolve
+`CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y`, keep the normal
+runtime `/etc/rc.button/reset` handler absent, retain early boot failsafe,
+and keep the power-button path enabled.
+
+Static validation before and after applying the profile is:
+
+    python3 scripts/check-nslu2-factory-mac-profile.py \
+      --openwrt .work/openwrt-6.18.66-factory-mac
+    scripts/apply-nslu2-factory-mac-profile.sh \
+      .work/openwrt-6.18.66-factory-mac
+    python3 scripts/check-nslu2-factory-mac-profile.py \
+      --openwrt .work/openwrt-6.18.66-factory-mac --applied
+
+CI also parses the scripts with both `dash` and BusyBox `ash`, exercises
+valid and invalid MAC cases, resolves the OpenWrt target together with the
+graceful power profile, and checks the pinned-source assumptions. These checks
+do not replace a board trial.
+
+## Hardware acceptance plan
+
+Use Unit A and an expendable USB root first. Keep the surviving Debian media
+disconnected and capture serial output.
+
+1. Before trusting DHCP identity, read the value through the same production
+   helper and compare it with RedBoot's reported address:
+
+       . /lib/functions/system.sh
+       mtd_get_mac_binary "RedBoot" 0x3ffb0
+       cat /sys/class/net/eth0/address
+       uci -q get network.lan.macaddr
+       get_mac_label
+
+   All four addresses must be the same globally administered unicast address.
+   Do not create a router reservation on a mismatch.
+2. Record `/proc/mtd`, the effective kernel configuration, and the boot log.
+   Require the named RedBoot partitions and
+   `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`; do not perform a write test.
+3. Complete three cold boots. On every boot, require the same MAC, a real
+   router DHCP lease on the home LAN, carrier, ping, and an authenticated
+   remote shell. Record the lease and neighbor-table entry.
+4. Repeat on Units B and C. Each unit must reproduce its own RedBoot address.
+   Then run all qualified units at once and require three distinct MAC
+   addresses and three non-conflicting DHCP leases.
+5. With the graceful-power profile included, verify that the normal runtime
+   reset handler remains absent and perform the documented three-cycle
+   power-button shutdown test. The MAC profile must not weaken reset safety.
+6. Power off cleanly and boot the prior expendable image to prove rollback.
+   Because this profile only reads flash, RedBoot and SysConf require no
+   restoration step.
+
+Promotion fails on a changed MAC across cold boots, a locally administered or
+multicast address, a missing/ambiguous RedBoot partition, a DHCP collision, a
+re-enabled runtime factory-reset handler, or any evidence of an MTD write.
+
+

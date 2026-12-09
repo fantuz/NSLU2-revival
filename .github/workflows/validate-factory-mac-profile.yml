@@ -1,0 +1,108 @@
+name: Validate optional NSLU2 factory-MAC profile
+
+on:
+  pull_request:
+    paths:
+      - "profiles/factory-mac/**"
+      - "scripts/apply-nslu2-factory-mac-profile.sh"
+      - "scripts/check-nslu2-factory-mac-profile.py"
+      - "scripts/test-nslu2-factory-mac.sh"
+      - "profiles/graceful-power/openwrt.config"
+      - "scripts/check-nslu2-power-profile.py"
+      - ".github/workflows/validate-factory-mac-profile.yml"
+  push:
+    branches:
+      - "feat/openwrt-factory-mac-profile"
+    paths:
+      - "profiles/factory-mac/**"
+      - "scripts/apply-nslu2-factory-mac-profile.sh"
+      - "scripts/check-nslu2-factory-mac-profile.py"
+      - "scripts/test-nslu2-factory-mac.sh"
+      - ".github/workflows/validate-factory-mac-profile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out revival repository
+        uses: actions/checkout@v4
+
+      - name: Check out pinned OpenWrt source
+        uses: actions/checkout@v4
+        with:
+          repository: openwrt/openwrt
+          ref: 8e9e284c88457c131d172d5bf57aa2b176affc64
+          path: .work/openwrt
+
+      - name: Check out upstream Linux 6.18 device tree
+        uses: actions/checkout@v4
+        with:
+          repository: torvalds/linux
+          ref: v6.18
+          path: .work/linux
+          fetch-depth: 1
+
+      - name: Install target shell for validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes busybox
+
+      - name: Validate clean pinned source and immutable baseline
+        run: |
+          python3 scripts/check-nslu2-factory-mac-profile.py \
+            --openwrt .work/openwrt
+
+      - name: Parse and exercise shell profile
+        run: |
+          dash -n profiles/factory-mac/files/etc/board.d/03_nslu2_factory_mac
+          dash -n profiles/factory-mac/files/lib/functions/nslu2-factory-mac.sh
+          bash -n scripts/apply-nslu2-factory-mac-profile.sh
+          dash -n scripts/test-nslu2-factory-mac.sh
+          busybox ash -n profiles/factory-mac/files/etc/board.d/03_nslu2_factory_mac
+          busybox ash -n profiles/factory-mac/files/lib/functions/nslu2-factory-mac.sh
+          busybox ash -n scripts/test-nslu2-factory-mac.sh
+          dash scripts/test-nslu2-factory-mac.sh
+          busybox ash scripts/test-nslu2-factory-mac.sh
+
+      - name: Apply optional profile to separate checkout
+        run: |
+          bash scripts/apply-nslu2-factory-mac-profile.sh .work/openwrt
+          python3 scripts/check-nslu2-factory-mac-profile.py \
+            --openwrt .work/openwrt --applied
+          git -C .work/openwrt diff --check
+
+      - name: Validate graceful power and reset-safety coexistence
+        run: |
+          python3 scripts/check-nslu2-power-profile.py \
+            --openwrt .work/openwrt \
+            --linux .work/linux
+          {
+            cat kernel/openwrt-6.18.66/openwrt.seed.config
+            cat profiles/graceful-power/openwrt.config
+          } > .work/openwrt/.config
+          make -C .work/openwrt defconfig
+          grep -Fx 'CONFIG_TARGET_ixp4xx_generic_DEVICE_linksys_nslu2=y' \
+            .work/openwrt/.config
+          grep -Fx 'CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y' \
+            .work/openwrt/.config
+          grep -Fx 'CONFIG_PACKAGE_kmod-button-hotplug=y' \
+            .work/openwrt/.config
+          grep -Fx 'CONFIG_MTD_REDBOOT_PARTS_READONLY=y' \
+            .work/openwrt/target/linux/ixp4xx/config-6.18
+          grep -Fx '# CONFIG_MTD_PARTITIONED_MASTER is not set' \
+            .work/openwrt/target/linux/ixp4xx/config-6.18
+          if grep -Fxq 'CONFIG_MTD_PARTITIONED_MASTER=y' \
+            .work/openwrt/target/linux/ixp4xx/config-6.18; then
+            echo 'partitioned MTD master was enabled' >&2
+            exit 1
+          fi
+          if grep -Fxq 'CONFIG_PACKAGE_kmod-gpio-button-hotplug=y' \
+            .work/openwrt/.config; then
+            echo 'conflicting GPIO button driver selected' >&2
+            exit 1
+          fi
+
