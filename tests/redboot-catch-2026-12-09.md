@@ -10,6 +10,7 @@
 - The power source is an adjustable replacement adapter, and its selected voltage, measured output, current rating, and polarity have not yet been recorded. The [Linksys guide](https://downloads.linksys.com/downloads/userguide/NSLU2-EU_V10_UG_D-WEB.pdf#page=19) specifies 5 V DC, maximum 2 A; successful boots do not establish that the adjustable supply is correctly set or stable under load.
 - A later JSONL trace began at 02:23:13 local time and was interrupted after 13.6 seconds: 15 attempts, zero connections, 13 one-second timeouts, and one `EHOSTUNREACH`. Its route source was `192.168.0.2`. A simultaneous `tcpdump` showed the NSLU2 answering ARP for `192.168.0.1` while the host sent SYNs on port 9000. The capture continued through later attempts, so later packets cannot all be assigned to this JSONL run.
 - At 02:26:37.748 the host sent a SYN to port 9000; the NSLU2 returned a valid SYN-ACK at 02:26:42.567, 4.819 seconds later. The host immediately sent RST because that one-second attempt had closed. This is direct evidence that the short connect timeout can miss a response. Other SYNs received NSLU2 RSTs; no complete TCP handshake was captured. Power-on time was not recorded, so the reason for the delayed response remains unresolved.
+- After the helper's TCP connect wait was increased to ten seconds on the `fix/redboot-delayed-synack` branch, the owner reported reaching its direct RedBoot console. The new trace and terminal output have not yet been supplied, so the exact connection timing is not recorded.
 
 ## Changes and next test
 
