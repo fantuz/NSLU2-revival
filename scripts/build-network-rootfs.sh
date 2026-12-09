@@ -107,10 +107,13 @@ echo 'NSLU2_NET_IFACES:'
 ls /sys/class/net
 echo 'NSLU2_NET_FIRMWARE:'
 ls -l /lib/firmware/NPE-B
-if mount -t devpts devpts /dev/pts; then
-  echo 'NSLU2_NET_DEVPTS_OK'
+if mount -t devpts -o gid=5,mode=620,ptmxmode=0666 devpts /dev/pts; then
+  echo 'NSLU2_NET_DEVPTS_OK: gid=5 mode=620 ptmxmode=0666'
+  ls -l /dev/ptmx /dev/pts/ptmx
 else
   echo 'NSLU2_NET_DEVPTS_FAILED'
+  dmesg
+  while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: devpts failed'; done
 fi
 # Bringing eth0 up is what makes the ixp4xx driver load NPE-B.
 if ifconfig eth0 0.0.0.0 up; then
@@ -226,7 +229,12 @@ printf 'NSLU2 RAM-only network diagnostic\n' > "$stage/etc/issue.net"
 sudo mknod -m 600 "$stage/dev/console" c 5 1
 sudo mknod -m 666 "$stage/dev/null" c 1 3
 sudo mknod -m 600 "$stage/dev/ttyS0" c 4 64
-sudo mknod -m 666 "$stage/dev/ptmx" c 5 2
+# Modern Unix98 PTYs resolve /dev/ptmx through the mounted devpts instance.
+# A static 5:2 node reached the listener on hardware but telnetd then reported
+# "can't find free pty".
+ln -s pts/ptmx "$stage/dev/ptmx"
+test -L "$stage/dev/ptmx"
+test "$(readlink "$stage/dev/ptmx")" = pts/ptmx
 archive="$repo_root/out/mini-os/openwrt-2025/rootfs.tar.gz"
 archive_sha=f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97
 printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c -
