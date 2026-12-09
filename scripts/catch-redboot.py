@@ -16,7 +16,9 @@ import time
 
 PROMPT = b"RedBoot>"
 BOOT_COUNTDOWN = b"== Executing boot script"
-CONNECT_TIMEOUT = 0.15
+# Keep an ARP/SYN handshake alive across the brief RedBoot startup window.
+# A refused connection still returns immediately and is retried below.
+CONNECT_TIMEOUT = 1.0
 RETRY_DELAY = 0.02
 INTERRUPT_INTERVAL = 0.1
 RECEIVE_TIMEOUT = 0.025
@@ -150,7 +152,7 @@ def catch(host: str, port: int, timeout: float) -> tuple[socket.socket, TelnetFi
     while time.monotonic() < deadline:
         attempts += 1
         connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        connection.settimeout(CONNECT_TIMEOUT)
+        connection.settimeout(min(CONNECT_TIMEOUT, max(0.001, deadline - time.monotonic())))
         try:
             connection.connect((host, port))
             connections += 1
