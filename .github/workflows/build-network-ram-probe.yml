@@ -44,6 +44,20 @@ jobs:
           for flag in '-i' '-s' '-n' '-q' '-t' '-T'; do
             grep -Fq -- "$flag" out/network-rootfs/udhcpc-help.txt
           done
+      - name: Exercise RAM login prompt and token check under QEMU
+        run: |
+          testroot="$(mktemp -d)"
+          trap 'sudo rm -rf "$testroot"' EXIT
+          sudo tar --numeric-owner -xzf out/network-rootfs/mini-rootfs.tar.gz -C "$testroot"
+          sudo install -m 0755 /usr/bin/qemu-armeb-static "$testroot/usr/bin/qemu-armeb-static"
+          printf 'test-token-1234\n' | sudo tee "$testroot/tmp/nslu2-token" >/dev/null
+          printf 'wrong-token\n' | sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh /sbin/ram-login > out/network-rootfs/login-denied.txt 2>&1 || :
+          grep -Fq 'NSLU2 RAM diagnostic token (paste, then press Enter):' out/network-rootfs/login-denied.txt
+          grep -Fxq 'Denied' out/network-rootfs/login-denied.txt
+          ! grep -Fq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/login-denied.txt
+          printf 'test-token-1234\n' | sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh /sbin/ram-login > out/network-rootfs/login-accepted.txt 2>&1 || :
+          grep -Fq 'NSLU2 RAM diagnostic token (paste, then press Enter):' out/network-rootfs/login-accepted.txt
+          grep -Fq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/login-accepted.txt
       - name: Build and validate RAM-only network probe
         run: |
           python3 scripts/make-network-ram-probe.py \
