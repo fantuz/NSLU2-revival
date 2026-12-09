@@ -6,19 +6,18 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 
 | Milestone | Status on 2026-12-09 | Acceptance evidence |
 | --- | --- | --- |
-| **M0 — Recover a controllable boot path** | Complete on one unit | OEM RedBoot 1.92 caught over Ethernet; serial output at 115200 8N1; TFTP RAM load checked; flash untouched. |
-| **M1 — Reach modern RAM userspace** | Complete, with serial input unresolved | Linux 6.12.33 identifies the NSLU2 and 32 MiB RAM, executes `/init`, and starts BusyBox from RAM. The V2 marker was observed, but no reliable bidirectional serial shell. |
-| **M2 — Obtain a network diagnostic shell** | Next hardware trial | Load the [corrected DHCP RAM probe](ram-network-probe.md), confirm both RedBoot checksums, NPE-B/eth0 startup, a DHCP lease or static fallback, and a token-gated Telnet shell. Save the receive-only serial log and host connection result. CI success alone does not close this milestone. |
-| **M3 — Mount and boot the spare USB root** | Pending M2 or another control channel | Detect the expendable key, create or discover `/dev/sda1`, mount ext4 first for inspection, then run the published root filesystem. Record `/proc/mounts`, boot log, network address, and a clean shutdown. Keep the original Debian key aside. |
-| **M4 — Rebuild and measure a smaller kernel** | Pending a stable M2/M3 baseline | Reproduce a kernel from a recorded source commit and saved `.config`; change one group of options at a time; compare compressed size, decompressed Image, boot memory, Ethernet, USB, and ext4. Preserve the known-working RAM image. |
-| **M5 — Document a repeatable distribution bootstrap** | Pending M3 | Produce a fresh-key procedure with exact inputs, checksums, network setup, memory/swap measurements, recovery path, and one repeated successful boot. Evaluate Debian or another userspace only after the hardware baseline is reliable. |
+| **M1 — Baseline and recovery** | Complete on one unit; serial input remains unresolved | OEM RedBoot 1.92 caught over Ethernet; TFTP RAM load checked; Linux 6.12.33 identifies the NSLU2 and executes BusyBox `/init` in RAM. The V2 marker was observed, but no reliable bidirectional serial shell. Flash remains untouched. |
+| **M2 — RAM DHCP/Telnet hardware** | Next hardware trial | Load the [corrected DHCP RAM probe](ram-network-probe.md), confirm both RedBoot checksums, NPE-B/eth0 startup, a DHCP lease or static fallback, and a token-gated Telnet shell. Save the receive-only serial log and host connection result. CI success alone does not close this milestone. |
+| **M3 — USB ext4 root** | Pending M2 or another control channel | Detect the expendable key, create or discover `/dev/sda1`, mount ext4 first for inspection, then run the published OpenWrt root filesystem. Record `/proc/mounts`, boot log, network address, and a repeated clean boot/shutdown. Keep the original Debian key aside. |
+| **M4 — Reproducible lean kernel** | Pending a stable M2/M3 baseline | Reproduce a kernel from a recorded source commit and saved `.config`; change one group of options at a time; compare compressed size, decompressed Image, boot memory, Ethernet, USB, and ext4. Preserve the known-working RAM image. A different userspace such as Debian is a subsequent experiment on the fresh key. |
+| **M5 — Optional persistent boot and recovery** | Deferred | Only after M2–M4: document backup of original flash and USB, a verified recovery path, a reviewed persistent image, and a separate explicit decision to flash. The proof of concept does not require a flash write. |
 
 ## Immediate sequence
 
 1. Run M2 with **both USB ports empty** and serial receive-only. The [network probe build record](../tests/ram-network-build-2026-12-09.md) identifies the corrected CI artifact; its Ethernet/DHCP/Telnet behavior has not yet been tested on the NSLU2.
 2. If M2 fails, preserve the full serial and host logs. Separate firmware/PHY startup, link, DHCP, IP reachability, and Telnet/PTY failures before changing the image.
 3. For M3, add a block device node for the spare key: the minimal initramfs has no `/dev/sda1`. A fixed one-key trial can stage block major 8, minor 1; a later multi-key/hub procedure should discover devices via sysfs or `mdev`. Mount read-only for the first inspection.
-4. After a working M2/M3 baseline, start M4 as a separate kernel branch. The current probe patches a published zImage's device tree; it does not rebuild or shrink the kernel.
+4. After a working M2/M3 baseline, start M4 as a separate kernel branch. The current probe patches a published zImage's device tree; it does not rebuild or shrink the kernel. Keep M5 optional.
 
 ## Integration and evidence rules
 
@@ -26,7 +25,7 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 - A conflict resolution must retain each PR's unique behavior or explicitly document why it was superseded. Rebuild and regenerate checksums whenever image bytes change. Historical checksums remain labeled with their original artifact.
 - After merging, verify each intended head commit is in `main` history and that unique files and behavior are present. Update this roadmap, [progress ledger](progress.md), and the relevant test record.
 - Distinguish **offline/CI pass**, **hardware observation**, and **working boot path**. A shell prompt, USB detection, or DHCP client configuration alone does not prove a mounted USB root or a usable network shell.
-- Do not flash an experimental image as part of these milestones. Any future flash decision needs a separately reviewed image, a recovery plan, and explicit authorization. RedBoot and SysConf remain intact.
+- M1–M4 use RAM and expendable USB media, without flashing. M5 requires a separately reviewed image, a recovery plan, and explicit authorization. RedBoot and SysConf remain intact until then.
 
 ## Kernel-size direction
 
