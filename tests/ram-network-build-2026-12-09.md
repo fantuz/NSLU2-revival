@@ -35,10 +35,26 @@ CI rebuilt the static big-endian BusyBox, exercised rejected and accepted tokens
 
 The CI test first ran the actual ARM big-endian applets and login script under QEMU. Because qemu-user crashes in BusyBox telnetd's multi-process fork/exec path, CI then built a native BusyBox twin from the same BusyBox 1.37.0 source and exact configuration. Against the packed rootfs layout and a real devpts mount it opened TCP Telnet, allocated a Unix98 PTY, rejected/accepted the boot token, and executed `echo NSLU2_NET_PTY_LOGIN_OK` through the interactive shell. This is an offline proof; one board login is still required.
 
+## PTY-corrected hardware DHCP boot
+
+The PTY-corrected RAM pair was subsequently booted on the same NSLU2. [Reconciled CI run 48307415375](https://github.com/fantuz/NSLU2-revival/actions/runs/48307415375) and [artifact 16286231679](https://github.com/fantuz/NSLU2-revival/actions/runs/48307415375/artifacts/16286231679) reproduced the documented image sizes, SHA-256 values, and POSIX checksums. The serial log then established all of the following on hardware:
+
+- the corrected devpts mount succeeded with `gid=5,mode=620,ptmxmode=0666`, `/dev/pts/ptmx` was character device 5:2, and `/dev/ptmx` resolved to `pts/ptmx`;
+- NPE-B loaded firmware functionality `0x2`, revision `0x2:1`;
+- `eth0` linked at 100 Mb/s, full duplex, with carrier `1` and operstate `up`;
+- router DHCP selected and leased `192.168.2.106/24` from `192.168.2.1` for 28,800 seconds;
+- the probe reported `NSLU2_NET_LISTENING: 192.168.2.106:2323`.
+
+The serial stream also emitted the boot-local token marker. Its value is intentionally not copied into this public record. No accepted token login or interactive board-shell command has been captured yet, so token-gated login remains pending.
+
+### MAC-address discrepancy
+
+This physical unit previously reported RedBoot MAC `00:14:bf:62:ce:c2`. In the successful Linux DHCP boot, `eth0` instead reported `96:9b:b5:12:76:19`, a locally administered unicast address. The log therefore does not support assuming that the RedBoot MAC is the Linux DHCP-client MAC. Whether the Linux address is stable across boots, and why it differs, are unresolved; this record makes no fix claim.
+
 ## Prior serial-v2 observation
 
 The previous serial-v2 trial reached `NSLU2_SERIAL_READY_V2`, then the PuTTY log showed repeated blank lines. The user could not obtain a shell through serial input. This result motivates the output-only serial channel in the network probe; it does not establish an electrical cause. No shell or network success is claimed for that trial.
 
 ## Pending hardware checks
 
-The next run must use only PTY-corrected run 48306006015, whose heartbeat repeats the token and current listener state. With empty USB ports and receive-only serial wiring, record RedBoot's two `cksum` lines, the repeated recovery heartbeat, and whether its repeated token opens a usable Telnet shell. Ping and the listener have already passed on the original image but should be retained as regression checks. Preserve the PuTTY and Ethernet capture logs. No flash operation is part of this test.
+The remaining network-path acceptance check is a token-gated login to the corrected listener at the current DHCP address, followed by one captured shell command and `NSLU2_NET_LOGIN_ACCEPTED`. Keep the boot-local token out of commits, issues, and public logs. Retain ping and TCP 2323 as regression checks, preserve the complete serial and host transcripts, and record the Linux MAC on a later boot so its stability can be assessed separately. No flash operation is part of this test.

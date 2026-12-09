@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The first hardware run booted Linux 6.12.33, repeatedly printed `NSLU2_NET_HEARTBEAT: 192.168.0.77`, replied to three pings at about 0.5 ms, and accepted a TCP connection on port 2323. The Telnet server then returned `telnetd: can't find free pty`. Investigation proved that BusyBox had been built without `CONFIG_FEATURE_DEVPTS`; the static `/dev/ptmx` layout also needed replacement. The corrected probe enables BusyBox devpts support, mounts devpts with an accessible `ptmx`, uses `/dev/ptmx -> pts/ptmx`, and repeats the boot-local token and listener state on serial. CI now completes a real PTY-backed token login and shell command. One corrected board login remains the final network-path acceptance check.
+**Status (2026-12-09):** The first hardware run booted Linux 6.12.33, reached static fallback, passed ping and TCP 2323, then exposed a missing-devpts PTY defect. The PTY-corrected probe has now succeeded on hardware: devpts and `/dev/ptmx -> pts/ptmx` were present, NPE-B loaded, `eth0` linked at 100 Mb/s full duplex, router DHCP assigned `192.168.2.106/24`, and the probe reported a listener on `192.168.2.106:2323`. The boot-local token value is intentionally absent from the repository, and token-gated board login is still pending. On this same unit Linux reported `96:9b:b5:12:76:19`, not RedBoot's `00:14:bf:62:ce:c2`; the MAC discrepancy remains unresolved.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -14,13 +14,13 @@ The published kernel has `CONFIG_UNIX98_PTYS=y` but no devtmpfs. The corrected r
 
 ### Recommended home-LAN topology
 
-The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service and reserve a stable address for the NSLU2 MAC. For the unit already identified as `<NSLU2_MAC>`, a reservation such as `192.168.2.77` is suitable; use separate reservations for the other units. Remove any DHCP deny rule for the tested MAC.
+The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service. A reservation is optional and should be used only after the MAC Linux actually presents has been identified and shown stable across boots. In the corrected hardware run, Linux used locally administered `96:9b:b5:12:76:19` while RedBoot on the same unit reported `00:14:bf:62:ce:c2`; do not assume the RedBoot address is the DHCP-client address. The Linux address's stability has not yet been established, so the current procedure relies on the router-assigned lease and does not require a reservation.
 
 RedBoot and the booted Linux system can use different subnets on the same Ethernet segment:
 
 - RedBoot remains static at `192.168.0.1`.
 - The Linux TFTP host keeps its normal `192.168.2.x` address and also carries `192.168.0.2/24` as a secondary address.
-- After `exec`, the RAM probe broadcasts DHCP and the router assigns its reserved `192.168.2.x` address.
+- After `exec`, the RAM probe broadcasts DHCP and the router assigns a leased `192.168.2.x` address.
 - The host must provide TFTP only. Do not run a second DHCP server on the home LAN.
 
 Choose the host's layer-3 LAN interface, then add the recovery address. If a physical Ethernet device is enslaved to a bridge, select the bridge (for example `br0`), not the enslaved port. For a tagged recovery LAN, select the VLAN interface (for example `enp1s0.2`).
@@ -40,7 +40,7 @@ If `ip addr add` reports that the address already exists, inspect the displayed 
 
 Bind TFTP specifically to `192.168.0.2:69`, not `0.0.0.0:69` or `[::]:69`, and verify that exact local address with the `ss` command above. Nothing on the Linux host may listen on UDP port 67 while this interface is attached to the home LAN. A `dnsmasq` instance used only for TFTP must have no `dhcp-range`; the existing standalone `in.tftpd --listen --address 192.168.0.2:69 --secure /srv/tftp` setup is simpler. Do not proceed unless `ss` shows the specific TFTP bind and no UDP-port-67 listener.
 
-The `192.168.0.77/24` address is a deliberate last-resort recovery address, not the intended service address. It remains reachable from the TFTP host if router DHCP fails. It has no gateway, and only one NSLU2 should use that fallback on a segment at a time. The current artifact does not parse network settings from the kernel command line, so use the router reservation for this test rather than relying on RedBoot `exec -c`.
+The `192.168.0.77/24` address is a deliberate last-resort recovery address, not the intended service address. It remains reachable from the TFTP host if router DHCP fails. It has no gateway, and only one NSLU2 should use that fallback on a segment at a time. The current artifact does not parse network settings from the kernel command line, so let the router assign the lease for this test rather than relying on RedBoot `exec -c`. A reservation remains optional after the Linux MAC is shown to be stable.
 
 RedBoot still uses `192.168.0.1`; the Linux TFTP host remains `192.168.0.2`. After `exec 0x01000000`, this image first tries DHCP on `eth0` for at most 20 seconds. On a home network with DHCP, expect a lease in `192.168.2.0/24`. The serial output shows `NSLU2_NET_DHCP_BOUND` and `NSLU2_NET_DHCP_OK` with the exact IP. The one-shot diagnostic client exits after acquiring its lease and does not renew it.
 
@@ -51,7 +51,7 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 ### Immediate DHCP and PTY acceptance test
 
 1. Put the router, Linux host, and NSLU2 on the same powered switch or LAN.
-2. Keep router DHCP enabled, allow the NSLU2 MAC, and create the reservation.
+2. Keep router DHCP enabled and allow the MAC that Linux presents. Let the router assign a lease; use an optional reservation only after that Linux MAC is shown to be stable across boots.
 3. Keep both USB ports empty and use the corrected receive-only serial setup.
 4. Optionally capture DHCP before `exec`:
 
@@ -60,7 +60,7 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
    ```
 
 5. Load the checksum-verified RAM pair and use plain `exec 0x01000000`.
-6. Expect DHCP DISCOVER/OFFER/REQUEST/ACK in the capture and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: 192.168.2.77` on serial.
+6. Expect DHCP DISCOVER/OFFER/REQUEST/ACK in the capture and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: <router-assigned address>` on serial. The corrected hardware run received the leased address `192.168.2.106`; another valid lease may differ.
 7. Ping the reported lease, test TCP 2323, paste the repeated serial token into Telnet, and record:
 
    ```sh
@@ -152,4 +152,4 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-The CI checks source hashes, binary architecture, applets, cpio layout, RAM address bounds, devpts layout, and a real token-gated PTY shell command. Hardware has proved RAM userspace, static fallback, ping, and the TCP listener. It also exposed and thereby invalidated the older PTY configuration. Token-gated login must now pass once with this corrected artifact before the network path is accepted. The fallback address is usable only from a host on `192.168.0.0/24`. If DHCP succeeds, use the serial-reported lease instead of RedBoot's old `192.168.0.1` address.
+The CI checks source hashes, binary architecture, applets, cpio layout, RAM address bounds, devpts layout, and a real token-gated PTY shell command. Corrected hardware has now proved RAM userspace, devpts/ptmx, NPE-B firmware startup, 100 Mb/s full-duplex link, router DHCP, and the TCP 2323 listener. A token-gated board login and shell command remain required before the network path is fully accepted. The Linux-versus-RedBoot MAC discrepancy is recorded but not diagnosed here. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1` address.
