@@ -80,6 +80,7 @@ jobs:
           grep -Fq 'NSLU2_NET_STATIC_FALLBACK' out/network-probe/init.txt
           grep -Fq 'NSLU2_NET_TOKEN' out/network-probe/init.txt
           grep -Fq 'NSLU2_NET_LISTENING' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token' out/network-probe/init.txt
           entry="$(tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
           test -n "$entry"
           tar -xOzf out/mini-os/openwrt-2025/rootfs.tar.gz "$entry" | cmp - out/network-probe/NPE-B
