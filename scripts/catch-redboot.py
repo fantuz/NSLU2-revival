@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Catch the NSLU2 RedBoot Telnet window and inspect it without flash writes.
 
-Only Ctrl-C is sent automatically. The interactive prompt accepts a small
-allowlist of read-only RedBoot commands.
+The default prompt sends only Ctrl-C automatically and accepts a small
+allowlist of read-only commands. Optional --console verifies RedBoot with
+version, then sends commands typed by the user on the same socket.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ INTERRUPT_INTERVAL = 0.1
 RECEIVE_TIMEOUT = 0.025
 CONNECTED_WAIT = 8.0
 PROMPT_SETTLE = 0.2
+CONSOLE_COMMAND_TIMEOUT = 10.0
+CONSOLE_LOAD_TIMEOUT = 60.0
 TRACE_DIRECTORY = Path(__file__).resolve().parents[1] / "out" / "diagnostics"
 READ_ONLY_COMMANDS = {
     "help",
@@ -393,6 +396,79 @@ def inventory(connection: socket.socket, telnet: TelnetFilter) -> None:
         print()
 
 
+def console(
+    connection: socket.socket, telnet: TelnetFilter, trace: TraceLog | None = None,
+) -> bool:
+    """Use the caught socket for commands after a read-only response check."""
+    print("\nChecking that RedBoot still responds on this connection...")
+    try:
+        connection.sendall(b"version\r")
+    except OSError as error:
+        print(f"Could not verify RedBoot: {error}", file=sys.stderr)
+        if trace is not None:
+            trace.event("console_send_error", kind="version_check", errno=error.errno)
+        return False
+    if trace is not None:
+        trace.event("console_send", kind="version_check", command_bytes=8)
+    if not receive_prompt(
+        connection, telnet, time.monotonic() + CONSOLE_COMMAND_TIMEOUT,
+        stats=ConnectionStats(), trace=trace,
+    ):
+        print("RedBoot did not return a prompt after version; console was not opened.",
+              file=sys.stderr)
+        if trace is not None:
+            trace.event("console_result", kind="version_check", prompt_returned=False)
+        return False
+    if trace is not None:
+        trace.event("console_result", kind="version_check", prompt_returned=True)
+    print("\nDirect RedBoot console. Type 'quit' or 'exit' to close this connection.")
+    while True:
+        try:
+            command = input("console> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return True
+        if command.lower() in ("quit", "exit"):
+            return True
+        if not command:
+            continue
+        if any(ord(char) < 32 or ord(char) == 127 for char in command):
+            print("Enter one printable command per line.")
+            continue
+        try:
+            payload = command.encode("ascii") + b"\r"
+        except UnicodeEncodeError:
+            print("RedBoot commands must use ASCII characters.")
+            continue
+        verb = command.split(maxsplit=1)[0].lower()
+        kind = verb if verb in ("load", "exec") else "other"
+        try:
+            connection.sendall(payload)
+        except OSError as error:
+            print(f"Connection lost before the command was sent: {error}", file=sys.stderr)
+            if trace is not None:
+                trace.event("console_send_error", kind=kind, errno=error.errno)
+            return False
+        if trace is not None:
+            trace.event("console_send", kind=kind, command_bytes=len(payload))
+        wait = CONSOLE_LOAD_TIMEOUT if kind == "load" else CONSOLE_COMMAND_TIMEOUT
+        returned = receive_prompt(
+            connection, telnet, time.monotonic() + wait,
+            stats=ConnectionStats(), trace=trace,
+        )
+        if trace is not None:
+            trace.event("console_result", kind=kind, prompt_returned=returned)
+        if returned:
+            print()
+            continue
+        if kind == "exec":
+            print("exec was sent; RedBoot did not return a prompt. Check serial output for the boot result.")
+            return True
+        print(f"RedBoot prompt did not return (waited up to {wait:g} seconds); the console is closing.",
+              file=sys.stderr)
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="192.168.0.1", help="RedBoot address")
@@ -409,6 +485,10 @@ def main() -> int:
         "--trace", action="store_true",
         help="write a unique local JSONL trace of connection timing and byte counts",
     )
+    parser.add_argument(
+        "--console", action="store_true",
+        help="verify and use the caught RedBoot socket for direct commands",
+    )
     args = parser.parse_args()
     if not 1 <= args.port <= 65535 or args.timeout <= 0:
         parser.error("--port must be 1..65535 and --timeout must be positive")
@@ -422,7 +502,8 @@ def main() -> int:
             print(f"Trace file: {trace.path}", flush=True)
             trace.event("session_start", host=args.host, port=args.port,
                         timeout_s=args.timeout, expected_source=args.expect_source,
-                        connect_timeout_s=CONNECT_TIMEOUT, retry_delay_s=RETRY_DELAY)
+                        connect_timeout_s=CONNECT_TIMEOUT, retry_delay_s=RETRY_DELAY,
+                        console=args.console)
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route_probe:
                 route_probe.connect((args.host, args.port))
@@ -452,6 +533,8 @@ def main() -> int:
             return 1
         connection, telnet = result
         with connection:
+            if args.console:
+                return 0 if console(connection, telnet, trace=trace) else 1
             inventory(connection, telnet)
         return 0
     except KeyboardInterrupt:
