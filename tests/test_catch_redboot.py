@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.util
 import io
+import json
 from pathlib import Path
 import socket
+import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -21,6 +25,59 @@ SPEC.loader.exec_module(redboot)
 
 
 class CatchRedBootTests(unittest.TestCase):
+    def test_trace_creates_unique_local_jsonl_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(redboot, "TRACE_DIRECTORY", Path(directory)):
+                first = redboot.TraceLog.create()
+                second = redboot.TraceLog.create()
+            try:
+                self.assertNotEqual(first.path, second.path)
+                first.event("sample", duration_ms=12.5, result="timeout")
+            finally:
+                first.close()
+                second.close()
+            record = json.loads(first.path.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(record["event"], "sample")
+            self.assertEqual(record["duration_ms"], 12.5)
+            self.assertIn("utc", record)
+            self.assertIn("elapsed_s", record)
+            self.assertTrue(first.stream.closed)
+
+    def test_trace_records_each_refused_attempt_and_final_histogram(self) -> None:
+        # A bound but non-listening loopback port is reserved and refuses TCP.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            port = reserved.getsockname()[1]
+            with tempfile.TemporaryDirectory() as directory:
+                with patch.object(redboot, "TRACE_DIRECTORY", Path(directory)):
+                    trace = redboot.TraceLog.create()
+                stderr = io.StringIO()
+                try:
+                    with contextlib.redirect_stderr(stderr):
+                        result = redboot.catch("127.0.0.1", port, timeout=0.08, trace=trace)
+                finally:
+                    trace.close()
+                self.assertIsNone(result)
+                records = [json.loads(line) for line in trace.path.read_text(encoding="utf-8").splitlines()]
+        attempts = [record for record in records if record["event"] == "connect_attempt"]
+        self.assertGreaterEqual(len(attempts), 1)
+        self.assertTrue(all(record["result"] == "refused" for record in attempts))
+        self.assertTrue(all(isinstance(record["errno"], int) for record in attempts))
+        self.assertTrue(all(record["start_s"] >= 0 for record in attempts))
+        self.assertTrue(all(record["duration_ms"] >= 0 for record in attempts))
+        summary = records[-1]
+        self.assertEqual(summary["event"], "summary")
+        self.assertEqual(summary["attempts"], len(attempts))
+        self.assertEqual(sum(summary["histogram"].values()), len(attempts))
+        self.assertIn("TCP result histogram: refused/", stderr.getvalue())
+
+    def test_connect_error_distinguishes_timeout_and_unreachable(self) -> None:
+        self.assertEqual(redboot.connect_error(socket.timeout())[0], "timeout")
+        self.assertEqual(
+            redboot.connect_error(OSError(errno.EHOSTUNREACH, "unreachable"))[:2],
+            ("unreachable", errno.EHOSTUNREACH),
+        )
+
     def test_interrupt_after_delayed_boot_banner_catches_prompt(self) -> None:
         """An early Ctrl-C alone is insufficient; another must follow the banner."""
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -30,6 +87,7 @@ class CatchRedBootTests(unittest.TestCase):
         port = listener.getsockname()[1]
         observed = {"early": b"", "late": b""}
         server_errors = []
+        client_done = threading.Event()
 
         def fake_redboot() -> None:
             try:
@@ -59,7 +117,7 @@ class CatchRedBootTests(unittest.TestCase):
                             observed["late"] += chunk
                             if b"\x03" in observed["late"]:
                                 connection.sendall(b"^C\r\nRedBoot> ")
-                                time.sleep(0.35)
+                                client_done.wait(timeout=2)
                                 return
                         raise AssertionError("No Ctrl-C arrived after the boot banner")
             except Exception as error:  # Pass thread errors back to the test.
@@ -68,8 +126,17 @@ class CatchRedBootTests(unittest.TestCase):
         server = threading.Thread(target=fake_redboot, daemon=True)
         server.start()
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            result = redboot.catch("127.0.0.1", port, timeout=6)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(redboot, "TRACE_DIRECTORY", Path(directory)):
+                trace = redboot.TraceLog.create()
+            try:
+                with contextlib.redirect_stdout(output):
+                    result = redboot.catch("127.0.0.1", port, timeout=6, trace=trace)
+            finally:
+                client_done.set()
+                trace.close()
+            trace_text = trace.path.read_text(encoding="utf-8")
+            records = [json.loads(line) for line in trace_text.splitlines()]
         if result is not None:
             result[0].close()
         server.join(timeout=5)
@@ -80,6 +147,32 @@ class CatchRedBootTests(unittest.TestCase):
         self.assertIn(b"\x03", observed["early"])
         self.assertIn(b"\x03", observed["late"])
         self.assertIn("RedBoot>", output.getvalue())
+        self.assertNotIn("RedBoot>", trace_text)
+        self.assertNotIn("Executing boot script", trace_text)
+        self.assertTrue(any(record["event"] == "countdown" for record in records))
+        self.assertTrue(any(record["event"] == "receive" and record["wire_bytes"] > 0
+                            for record in records))
+        self.assertTrue(any(record["event"] == "ctrl_c" for record in records))
+        self.assertEqual([record for record in records if record["event"] == "connected_end"][-1]["outcome"],
+                         "prompt")
+
+    def test_trace_closes_on_keyboard_interrupt_and_exception(self) -> None:
+        for error, expected_status in ((KeyboardInterrupt(), 130), (RuntimeError("test"), None)):
+            with self.subTest(error=type(error).__name__):
+                with tempfile.TemporaryDirectory() as directory:
+                    with patch.object(redboot, "TRACE_DIRECTORY", Path(directory)):
+                        trace = redboot.TraceLog.create()
+                    with patch.object(redboot.TraceLog, "create", return_value=trace), \
+                         patch.object(redboot, "catch", side_effect=error), \
+                         patch.object(sys, "argv", ["catch-redboot.py", "--host", "127.0.0.1", "--trace"]), \
+                         contextlib.redirect_stdout(io.StringIO()), \
+                         contextlib.redirect_stderr(io.StringIO()):
+                        if expected_status is None:
+                            with self.assertRaises(RuntimeError):
+                                redboot.main()
+                        else:
+                            self.assertEqual(redboot.main(), expected_status)
+                    self.assertTrue(trace.stream.closed)
 
     def test_autoboot_command_is_not_mistaken_for_interactive_prompt(self) -> None:
         """Autoboot may print a prompt prefix before the command text arrives."""
