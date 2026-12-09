@@ -2,7 +2,7 @@
 
 This diagnostic probe has no interactive shell, serial read, or memory dump. Its `/init` prints `NSLU2_MARKER_ONLY_V1_20261209: userspace reached` once, then `NSLU2_MARKER_ONLY_V1_20261209: alive` every 30 seconds. It needs no USB key, DHCP, or flash change. If `NSLU2#` or `/bin/sh: PageTables:: not found` appears, capture the surrounding Linux version and marker lines: those messages cannot come from this probe's `/init`.
 
-The [CI run](https://github.com/fantuz/NSLU2-revival/actions/runs/48217510615) passed and published the [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48217510615/artifacts/16242888672). CI checked the cpio's `init` text and computed the RedBoot checksums. **The new artifact has not yet been tried on hardware.** These are RAM-only boot files; do not flash them.
+The [CI run](https://github.com/fantuz/NSLU2-revival/actions/runs/48226900756) passed and published the [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48226900756/artifacts/16247779309). CI checked the cpio's `init` text and computed the RedBoot checksums. The builder is isolated as `scripts/make-marker-ram-probe.py`, so this fallback does not replace the merged serial-v2 builder. The rebuilt files are byte-for-byte identical to the earlier marker artifact; their SHA-256 and POSIX checksums below remain valid. **The new artifact has not yet been tried on hardware.** These are RAM-only boot files; do not flash them.
 
 ## Identifying the image that ran
 
@@ -27,7 +27,7 @@ With the NSLU2 powered off and both USB ports empty, run from the Linux reposito
 
 ```sh
 mkdir -p out/ram-marker
-gh run download 48217510615 -R fantuz/NSLU2-revival \
+gh run download 48226900756 -R fantuz/NSLU2-revival \
   -n nslu2-output-only-ram-marker -D out/ram-marker
 cd out/ram-marker
 printf '%s  %s\n' e4b00c569cdb2ae07e69368af120773d59a6e2baba5072c30f27f5327f935437 nslu2-marker-initramfs.cpio | sha256sum -c -
