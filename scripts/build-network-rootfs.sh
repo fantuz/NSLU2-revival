@@ -252,6 +252,23 @@ cp "$src/.config" "$out/busybox.config"
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   -czf "$out/mini-rootfs.tar.gz" -C "$stage" .
 
+# QEMU user mode validates the ARM big-endian binary and login script, but its
+# multi-process PTY path crashes after Telnet negotiation. Build the same
+# BusyBox source/config natively so CI can exercise the complete PTY-backed
+# Telnet session against the exact rootfs layout and scripts.
+native_src="$work/busybox-native"
+mkdir -p "$native_src"
+tar -xf "$work/$busybox_file" -C "$native_src" --strip-components=1
+cp "$src/.config" "$native_src/.config"
+(
+  cd "$native_src"
+  make oldconfig < <(yes '' 2>/dev/null)
+  grep -Fxq 'CONFIG_FEATURE_DEVPTS=y' .config
+  make -j2 busybox
+)
+cp "$native_src/busybox" "$out/busybox-native-pty-test"
+file "$out/busybox-native-pty-test" | grep -Eq 'x86-64|x86_64'
+
 {
   printf 'Toolchain: %s\n' "$toolchain_url"
   printf 'Toolchain SHA-256: %s\n' "$toolchain_sha"
@@ -265,8 +282,8 @@ tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   printf 'Machine: '
   "$compiler" -dumpmachine
   file "$out/busybox"
-  stat -c '%n %s bytes' "$out/busybox" "$out/mini-rootfs.tar.gz"
-  (cd "$out" && sha256sum busybox busybox.config mini-rootfs.tar.gz)
+  stat -c '%n %s bytes' "$out/busybox" "$out/busybox-native-pty-test" "$out/mini-rootfs.tar.gz"
+  (cd "$out" && sha256sum busybox busybox-native-pty-test busybox.config mini-rootfs.tar.gz)
 } > "$out/manifest.txt"
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
