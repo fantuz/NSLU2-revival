@@ -1,0 +1,56 @@
+name: Build NSLU2 output-only RAM marker
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-output-only-ram-probe.yml
+      - scripts/make-marker-ram-probe.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  marker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install device-tree tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler cpio
+      - name: Download pinned static BusyBox rootfs
+        uses: actions/download-artifact@v4
+        with:
+          name: nslu2-busybox-mini-rootfs
+          run-id: 48214715862
+          github-token: ${{ github.token }}
+          path: out/mini-rootfs
+      - name: Fetch and extract matching published kernel
+        run: bash scripts/prepare-mini-os.sh openwrt
+      - name: Build output-only RAM probe
+        run: |
+          python3 scripts/make-marker-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/mini-rootfs/mini-rootfs.tar.gz \
+            --marker-only --out out/ram-marker
+      - name: Verify marker-only cpio and RedBoot checksums
+        run: |
+          cpio -it < out/ram-marker/nslu2-marker-initramfs.cpio | tee out/ram-marker/cpio-list.txt
+          grep -Fxq init out/ram-marker/cpio-list.txt
+          grep -Fxq dev/console out/ram-marker/cpio-list.txt
+          cpio -i --to-stdout init < out/ram-marker/nslu2-marker-initramfs.cpio > out/ram-marker/init.txt
+          sh -n out/ram-marker/init.txt
+          grep -Fq 'NSLU2_MARKER_ONLY_V1_20261209: userspace reached' out/ram-marker/init.txt
+          grep -Fq 'NSLU2_MARKER_ONLY_V1_20261209: alive' out/ram-marker/init.txt
+          ! grep -Eq 'NSLU2#|read -r|setsid|/bin/sh -i|/proc/meminfo' out/ram-marker/init.txt
+          (cd out/ram-marker && cksum nslu2-marker-initramfs.cpio nslu2-marker-kernel.bin | tee posix-cksum.txt)
+      - name: Save marker artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-output-only-ram-marker
+          path: out/ram-marker/
+          if-no-files-found: warn
