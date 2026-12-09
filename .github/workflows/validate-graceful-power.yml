@@ -55,6 +55,8 @@ jobs:
             cat profiles/graceful-power/openwrt.config
           } > .work/openwrt/.config
           make -C .work/openwrt defconfig
+          grep -Fx 'CONFIG_IMAGEOPT=y' .work/openwrt/.config
+          grep -Fx 'CONFIG_TARGET_BUTTON_CUSTOMIZATION=y' .work/openwrt/.config
           grep -Fx 'CONFIG_PACKAGE_kmod-input-gpio-keys=y' .work/openwrt/.config
           grep -Fx 'CONFIG_PACKAGE_kmod-button-hotplug=y' .work/openwrt/.config
           grep -Fx 'CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y' .work/openwrt/.config
