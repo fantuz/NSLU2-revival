@@ -20,23 +20,23 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets and the login prompt/token flow with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its [successful artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966/artifacts/16247816986) is named `nslu2-dhcp-network-ram-probe`. Run 48224060597 failed before image packing, and run 48224277541 had an unusable login prompt. Use only the corrected artifact above.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets and the login prompt/token flow with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its [hardened successful artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48231094105/artifacts/16250406259) is named `nslu2-dhcp-network-ram-probe`. It supersedes run 48225503966 because that image printed the token and listener state only once; earlier runs 48224060597 and 48224277541 were already superseded.
 
 | RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
 | --- | --- | --- | --- | --- |
-| `nslu2-network-initramfs.cpio` | `0x01d00000` | 261,068 bytes (`0x0003fbcc`) | `1d5eddd39779e5e16694a01eda5ee12a09b335733923ea4496dc62defb2b34e0` | `3481271075 261068` |
-| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `b81433100c801c16eeadd20cdb866ef766bcedea8f2a1832fb11f7bd0067d3a7` | `2765161845 3141223` |
+| `nslu2-network-initramfs.cpio` | `0x01d00000` | 261,956 bytes (`0x0003ff44`) | `97e1edf65ebb995514011f104d2c0ec97038c18d64824cda096e17d70a5fd0f4` | `527311030 261956` |
+| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `63d76dbb0bb4248e031c51a96ab412390ddd14c28794181d2e26a11c37f47bfc` | `1445068274 3141223` |
 
 From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download 48225503966 -R fantuz/NSLU2-revival \
+gh run download 48231094105 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
-printf '%s  %s\n' 1d5eddd39779e5e16694a01eda5ee12a09b335733923ea4496dc62defb2b34e0 nslu2-network-initramfs.cpio | sha256sum -c -
-printf '%s  %s\n' b81433100c801c16eeadd20cdb866ef766bcedea8f2a1832fb11f7bd0067d3a7 nslu2-network-kernel.bin | sha256sum -c -
+printf '%s  %s\n' 97e1edf65ebb995514011f104d2c0ec97038c18d64824cda096e17d70a5fd0f4 nslu2-network-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' 63d76dbb0bb4248e031c51a96ab412390ddd14c28794181d2e26a11c37f47bfc nslu2-network-kernel.bin | sha256sum -c -
 cat posix-cksum.txt
 cat manifest.txt
 ```
@@ -56,7 +56,7 @@ Start the working Ethernet RedBoot catch helper on the Linux host before powerin
 
 ```text
 load -r -b 0x01d00000 -h 192.168.0.2 nslu2-network-initramfs.cpio
-cksum -b 0x01d00000 -l 0x0003fbcc
+cksum -b 0x01d00000 -l 0x0003ff44
 load -r -b 0x01000000 -h 192.168.0.2 nslu2-network-kernel.bin
 cksum -b 0x01000000 -l 0x002fee67
 exec 0x01000000
