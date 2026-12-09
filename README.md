@@ -26,6 +26,7 @@ The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a h
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
 - [First Linux RAM boot](docs/first-linux-ram-boot.md): the original cold-USB trial procedure and observations.
 - [RAM initramfs probe](docs/ram-initramfs-probe.md): current serial V2 image and exact checksums.
+- [Output-only RAM marker](docs/output-only-ram-marker.md): integrated fallback that prints a unique heartbeat without serial input; hardware trial pending.
 - [DHCP RAM network probe](docs/ram-network-probe.md): corrected CI artifact, RedBoot loads, serial output, and Telnet trial.
 - [Build the NSLU2 APEX loader](docs/bootloader-build.md): pinned source, compile attempt, and offline validation.
 - [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and minimal userspace checkpoints.
