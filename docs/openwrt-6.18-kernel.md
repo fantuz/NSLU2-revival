@@ -15,7 +15,9 @@ The immutable upstream revision, kernel hash, compiler version, and target are
 recorded in [`kernel/openwrt-6.18.66/source.lock`](../kernel/openwrt-6.18.66/source.lock).
 The only OpenWrt selection fragment is
 [`openwrt.seed.config`](../kernel/openwrt-6.18.66/openwrt.seed.config). Phase 1
-has no kernel override or trim fragment.
+has no kernel override or trim fragment. The lock and seed also pin the kernel
+build identity to `nslu2-revival@reproducible`; otherwise Linux embeds the
+ephemeral CI runner hostname twice and changes the derived GNU build ID.
 
 The CI artifact is named `nslu2-openwrt-6.18.66-baseline` and contains:
 
@@ -45,15 +47,16 @@ JOBS=2 scripts/build-openwrt-6.18-baseline.sh \
 
 The script fetches exactly the commit in `source.lock`. If the work directory
 already exists, it must already be that revision and have no tracked or
-untracked source changes; the script will not reset, clean, or replace it. The output path must be absent or an
-empty real directory; a non-empty path or symlink is rejected so a retry cannot
+untracked source changes; the script will not reset, clean, or replace it. The
+output path must be absent or an empty real directory; a non-empty path or symlink is rejected so a retry cannot
 mix stale files (especially a factory image) into the published artifact.
 
 Before packaging, the build fails unless all of these remain true:
 
 - OpenWrt resolves exactly to `ixp4xx/generic/linksys_nslu2` and Linux 6.18.66;
-- the generated kernel release is exactly 6.18.66 and `LINUX_COMPILER` reports
-  the pinned GCC 15.3.0;
+- the generated kernel release is exactly 6.18.66, `LINUX_COMPILER` reports
+  the pinned GCC 15.3.0, and `compile.h` reports exactly
+  `nslu2-revival@reproducible`;
 - big-endian IXP4xx, appended DTB, serial console, PCI, NPE Ethernet, Realtek
   PHY, SCSI, ext4, and USB storage/host support are built in;
 - known future removal candidates and performance optimization remain enabled,
@@ -66,7 +69,9 @@ Before packaging, the build fails unless all of these remain true:
   stays strictly below the compressed kernel load address.
 
 CI also compares the final directory with an exact file allowlist and rejects
-symlinks or extra directories before upload. A factory/flash image therefore
+symlinks or extra directories before upload. Repeating a clean build with the
+same locked inputs must reproduce the raw-kernel SHA-256; a changed checksum is
+a failed reproducibility check, not a value to copy into the playbook. A factory/flash image therefore
 cannot enter the named baseline artifact unnoticed.
 
 ## First hardware trial
