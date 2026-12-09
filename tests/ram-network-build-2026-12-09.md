@@ -26,7 +26,7 @@ CI rebuilt the static big-endian BusyBox, exercised rejected and accepted tokens
 
 ## PTY-corrected follow-up build
 
-[CI run 48305155916](https://github.com/fantuz/NSLU2-revival/actions/runs/48305155916) passed after enabling BusyBox `CONFIG_FEATURE_DEVPTS=y`, replacing the static `/dev/ptmx` node with `/dev/ptmx -> pts/ptmx`, and mounting devpts with `gid=5,mode=620,ptmxmode=0666`. Its [artifact 16285566332](https://github.com/fantuz/NSLU2-revival/actions/runs/48305155916/artifacts/16285566332) is the only network-probe artifact approved for the next hardware trial.
+[CI run 48306006015](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015) passed after enabling BusyBox `CONFIG_FEATURE_DEVPTS=y`, replacing the static `/dev/ptmx` node with `/dev/ptmx -> pts/ptmx`, and mounting devpts with `gid=5,mode=620,ptmxmode=0666`. Its [artifact 16285740900](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015/artifacts/16285740900) is the only network-probe artifact approved for the next hardware trial.
 
 | Image | Size / RedBoot length | SHA-256 | POSIX `cksum` | Load address |
 | --- | --- | --- | --- | --- |
@@ -41,4 +41,4 @@ The previous serial-v2 trial reached `NSLU2_SERIAL_READY_V2`, then the PuTTY log
 
 ## Pending hardware checks
 
-The next run must use only PTY-corrected run 48305155916, whose heartbeat repeats the token and current listener state. With empty USB ports and receive-only serial wiring, record RedBoot's two `cksum` lines, the repeated recovery heartbeat, and whether its repeated token opens a usable Telnet shell. Ping and the listener have already passed on the original image but should be retained as regression checks. Preserve the PuTTY and Ethernet capture logs. No flash operation is part of this test.
+The next run must use only PTY-corrected run 48306006015, whose heartbeat repeats the token and current listener state. With empty USB ports and receive-only serial wiring, record RedBoot's two `cksum` lines, the repeated recovery heartbeat, and whether its repeated token opens a usable Telnet shell. Ping and the listener have already passed on the original image but should be retained as regression checks. Preserve the PuTTY and Ethernet capture logs. No flash operation is part of this test.
