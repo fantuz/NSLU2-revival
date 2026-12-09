@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a DHCP-first, no-USB NSLU2 RAM network probe from verified inputs.
+"""Build a factory-MAC-first, no-USB NSLU2 RAM network probe from verified inputs.
 
 The output is deliberately not a flash image.  It is a raw zImage with a
 patched appended DTB plus a separate uncompressed newc initramfs.  The build
@@ -84,9 +84,14 @@ def make_initramfs(archive_path):
         raise ValueError("The mini rootfs has no /dev/console device")
     if entries["dev/console"][5:] != (5, 1):
         raise ValueError("Wrong /dev/console major/minor")
-    for path in ("lib/firmware/NPE-B", "etc/udhcpc.script", "sbin/ram-login"):
+    for path in ("lib/firmware/NPE-B", "etc/udhcpc.script", "sbin/ram-login",
+                 "sbin/read-factory-mac", "sbin/wait-crng"):
         if path not in entries or not stat.S_ISREG(entries[path][0]) or not entries[path][4]:
             raise ValueError(f"Network rootfs missing nonempty regular {path}")
+    for path in ("sbin/init", "etc/udhcpc.script", "sbin/ram-login",
+                 "sbin/read-factory-mac", "sbin/wait-crng"):
+        if not entries[path][0] & stat.S_IXUSR:
+            raise ValueError(f"Network rootfs helper is not executable: {path}")
     if "dev/ptmx" not in entries or not stat.S_ISLNK(entries["dev/ptmx"][0]):
         raise ValueError("Network rootfs missing /dev/ptmx symlink")
     if entries["dev/ptmx"][4] != b"pts/ptmx":
@@ -195,7 +200,7 @@ def main():
 
     manifest = "\n".join([
         "RAM-only experimental NSLU2 initramfs probe; never flash these files.",
-        "Serial markers: NSLU2_NET_INIT, NSLU2_NET_DHCP_OK or NSLU2_NET_STATIC_FALLBACK, NSLU2_NET_LISTENING",
+        "Serial markers: NSLU2_NET_INIT, NSLU2_NET_FACTORY_MAC_APPLIED, NSLU2_NET_DHCP_OK or NSLU2_NET_STATIC_FALLBACK, NSLU2_NET_CRNG_READY, NSLU2_NET_LISTENING",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source network rootfs built in this CI job: {args.mini_rootfs} (sha256 {digest(rootfs)})",
         f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
