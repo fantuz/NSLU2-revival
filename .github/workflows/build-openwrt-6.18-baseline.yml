@@ -73,11 +73,19 @@ jobs:
               header = Path(directory) / "compile.h"
               header.write_text(
                   '#define UTS_MACHINE\t\t"arm"\n'
+                  '#define LINUX_COMPILE_BY\t"nslu2-revival"\n'
+                  '#define LINUX_COMPILE_HOST\t"reproducible"\n'
                   '#define LINUX_COMPILER\t\t"armeb-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 15.3.0), GNU ld 2.46.1"\n',
                   encoding="utf-8",
               )
               compiler = module.compiler_from_header(header)
               assert "GCC 15.3.0" in compiler, compiler
+              assert module.string_define_from_header(
+                  header, "LINUX_COMPILE_BY"
+              ) == "nslu2-revival"
+              assert module.string_define_from_header(
+                  header, "LINUX_COMPILE_HOST"
+              ) == "reproducible"
           PY
 
       - name: Build and validate the pinned baseline
