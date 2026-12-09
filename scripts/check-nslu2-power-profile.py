@@ -14,13 +14,13 @@ def require(text: str, needle: str, label: str) -> None:
         raise SystemExit(f"{label}: missing {needle!r}")
 
 
-def block(text: str, start: str, label: str) -> str:
+def block(text: str, start: str, end_marker: str, label: str) -> str:
     offset = text.find(start)
     if offset < 0:
         raise SystemExit(f"{label}: block start {start!r} not found")
-    end = text.find("\n\t};", offset)
+    end = text.find(end_marker, offset)
     if end < 0:
-        raise SystemExit(f"{label}: block end not found")
+        raise SystemExit(f"{label}: block end {end_marker!r} not found")
     return text[offset:end]
 
 
@@ -76,11 +76,11 @@ def main() -> None:
         args.linux,
         "arch/arm/boot/dts/intel/ixp/intel-ixp42x-linksys-nslu2.dts",
     )
-    power_key = block(dts, "\t\tbutton-power {", "power key")
+    power_key = block(dts, "\t\tbutton-power {", "\n\t\t};", "power key")
     require(power_key, "linux,code = <KEY_POWER>;", "power key")
     require(power_key, "gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;", "power key")
 
-    poweroff = block(dts, "\tgpio-poweroff:", "gpio-poweroff")
+    poweroff = block(dts, "\tgpio-poweroff {", "\n\t};", "gpio-poweroff")
     require(poweroff, 'compatible = "gpio-poweroff";', "gpio-poweroff")
     require(poweroff, "gpios = <&gpio0 8 GPIO_ACTIVE_HIGH>;", "gpio-poweroff")
     require(poweroff, "timeout-ms = <5000>;", "gpio-poweroff")
