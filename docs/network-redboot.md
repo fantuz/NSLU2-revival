@@ -32,6 +32,8 @@ Before waiting, the helper prints the host source address selected by its route 
 
 Each TCP attempt stays pending for up to one second so a cold ARP lookup or SYN handshake is not discarded after 150 milliseconds. A definite connection refusal still triggers a quick retry. This change does not bypass ARP or switch forwarding; the optional static neighbor below is the next experiment if the timeout still reports zero TCP connections.
 
+For a missed catch, add `--trace` to the helper command. It prints the path of a new JSON Lines file under `out/diagnostics/` and records the elapsed time, duration, and error for each TCP attempt, plus counts of any RedBoot bytes and interrupts after a connection. The final summary groups connection errors. The trace does not include raw RedBoot output. The `out/` directory is ignored by Git; keep raw traces local until private network details are reviewed. Socket tracing cannot show whether a SYN packet actually reached the NSLU2, so use the packet capture procedure below when every attempt fails before TCP connects.
+
 ### Optional: avoid ARP delay
 
 The RedBoot Telnet window is about two seconds. If the Linux host is still resolving ARP during that window, an optional static neighbor entry can remove that delay. Use the **actual MAC address of the particular NSLU2 being tested**; you have three units, so do not reuse an address from another one. This changes only the Linux host's neighbor table. On the isolated Ethernet link, with `enp1s0` replaced by the actual wired interface:
@@ -50,6 +52,17 @@ sudo ip neigh del 192.168.0.1 dev enp1s0
 ```
 
 The [original NSLU2-Linux instructions](https://www.harti.ch/harti/spare_time/nslu/NSLU2-Linux%20%20HowTo%20Telnet%20into%20Redboot.pdf) also recommend a static ARP entry for this narrow window. The [Linux `ip neigh` manual](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html) documents `replace`, `permanent`, and `del`.
+
+### Capture packets if TCP connections stay at zero
+
+In a second Linux terminal, start this capture with the actual wired interface before powering on. Wait for `listening on`, then start the helper in the first terminal and power on the NSLU2. Stop the capture with Ctrl-C about ten seconds later:
+
+```sh
+sudo tcpdump -i enp1s0 -e -nn -ttt -l \
+  'arp or (tcp port 9000 and host 192.168.0.1)'
+```
+
+Host SYN packets with no SYN-ACK show that the socket is trying but nothing is answering over this path. No host SYN packets point back to the Linux route, interface, or local network stack. A SYN-ACK with no reported TCP connection calls for inspecting the host firewall and catcher trace. Do not infer that the NSLU2 received a SYN merely because the host capture shows it being sent.
 
 If the short window is missed, power off with the front button and repeat. Once caught, RedBoot remains at its prompt, so the old USB filesystem has not been mounted. No USB key is needed for this inventory. Save the output in the [boot session template](../tests/boot-session-template.md), redacting any private network identifiers before sharing it.
 
