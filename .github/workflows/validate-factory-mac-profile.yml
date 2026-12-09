@@ -7,6 +7,8 @@ on:
       - "scripts/apply-nslu2-factory-mac-profile.sh"
       - "scripts/check-nslu2-factory-mac-profile.py"
       - "scripts/test-nslu2-factory-mac.sh"
+      - "docs/openwrt-factory-mac.md"
+      - "tests/factory-mac-profile-template.md"
       - "profiles/graceful-power/openwrt.config"
       - "scripts/check-nslu2-power-profile.py"
       - ".github/workflows/validate-factory-mac-profile.yml"
@@ -18,6 +20,8 @@ on:
       - "scripts/apply-nslu2-factory-mac-profile.sh"
       - "scripts/check-nslu2-factory-mac-profile.py"
       - "scripts/test-nslu2-factory-mac.sh"
+      - "docs/openwrt-factory-mac.md"
+      - "tests/factory-mac-profile-template.md"
       - ".github/workflows/validate-factory-mac-profile.yml"
   workflow_dispatch:
 

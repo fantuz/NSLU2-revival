@@ -27,7 +27,11 @@ The rootfs overlay installs
 
 An empty, short, malformed, multicast, or locally administered value is
 refused. The script reports the refusal and leaves the interface without a
-forced address; it never tries to repair flash.
+forced address; it never tries to repair flash. Upstream `02_network` has
+already enabled DHCP, so this recovery path can still send DHCP using the
+kernel's random locally administered MAC. That is deliberately a reachable
+recovery fallback, not fail-closed deterministic identity, and it fails the
+promotion gate.
 
 The accompanying kernel patch adds:
 
@@ -38,6 +42,21 @@ The first setting makes the RedBoot, RedBoot Config, and FIS directory
 partitions read-only when the RedBoot parser identifies them. The second
 retains the safer default in which Linux does not also expose a writable master
 MTD device spanning the partitions. Neither setting writes flash.
+
+## First-boot scope and media binding
+
+`03_nslu2_factory_mac` is an OpenWrt `board.d` initializer. It supplies the
+MAC while board and network configuration are first generated; it is not an
+every-boot consistency guard. After that first boot, the writable USB root
+contains the generated UCI and board data and is bound to that physical NSLU2.
+
+Assign one USB root to one labelled unit. For Units A, B, and C, separately
+restore the same verified canonical image to three pristine roots that have
+never booted. Never move a booted root to another NSLU2, and never clone a root
+after its first boot: either action can carry the first unit's MAC into the
+next unit's UCI configuration. Reassigning media requires a complete restore
+from the canonical never-booted image, not a partial UCI edit or copy of a
+previously booted filesystem.
 
 ## Apply it to a separate checkout
 
@@ -85,8 +104,10 @@ do not replace a board trial.
 
 ## Hardware acceptance plan
 
-Use Unit A and an expendable USB root first. Keep the surviving Debian media
-disconnected and capture serial output.
+Use Unit A and a separately restored, pristine expendable USB root first. Keep
+the surviving Debian media disconnected and capture serial output. Record the
+canonical pre-first-boot image hash, the USB media serial, and the unit label;
+that root becomes permanently bound to Unit A after this boot.
 
 1. Before trusting DHCP identity, read the value through the same production
    helper and compare it with RedBoot's reported address:
@@ -105,8 +126,11 @@ disconnected and capture serial output.
 3. Complete three cold boots. On every boot, require the same MAC, a real
    router DHCP lease on the home LAN, carrier, ping, and an authenticated
    remote shell. Record the lease and neighbor-table entry.
-4. Repeat on Units B and C. Each unit must reproduce its own RedBoot address.
-   Then run all qualified units at once and require three distinct MAC
+4. Restore the verified canonical image separately to a never-booted root for
+   Unit B and another never-booted root for Unit C. Do not move Unit A's root
+   or clone any post-first-boot filesystem. Record each unit-to-media binding.
+   Each unit must reproduce its own RedBoot address. Then run all qualified
+   units with their assigned roots at once and require three distinct MAC
    addresses and three non-conflicting DHCP leases.
 5. With the graceful-power profile included, verify that the normal runtime
    reset handler remains absent and perform the documented three-cycle
@@ -116,7 +140,9 @@ disconnected and capture serial output.
    restoration step.
 
 Promotion fails on a changed MAC across cold boots, a locally administered or
-multicast address, a missing/ambiguous RedBoot partition, a DHCP collision, a
-re-enabled runtime factory-reset handler, or any evidence of an MTD write.
+multicast address, an invalid-read DHCP recovery fallback, a missing/ambiguous
+RedBoot partition, a DHCP collision, a root moved between units, a root cloned
+after first boot, a re-enabled runtime factory-reset handler, or any evidence
+of an MTD write.
 
 

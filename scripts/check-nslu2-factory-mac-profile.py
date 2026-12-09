@@ -56,6 +56,7 @@ def check_profile_sources(revival: Path, openwrt: Path) -> tuple[Path, Path, Pat
         'ucidef_set_interface_macaddr "lan" "$factory_mac"',
         'ucidef_set_label_macaddr "$factory_mac"',
         'nslu2_factory_mac_is_valid "$factory_mac"',
+        "DHCP recovery fallback may use the kernel MAC",
     ):
         require(board, line, "factory-MAC board overlay")
 
@@ -81,6 +82,27 @@ def check_profile_sources(revival: Path, openwrt: Path) -> tuple[Path, Path, Pat
             raise SystemExit(
                 f"factory-MAC overlay must remain read-only; found {token!r}"
             )
+
+    documentation = read(revival / "docs/openwrt-factory-mac.md")
+    documentation_flat = " ".join(documentation.split())
+    for text in (
+        "it is not an every-boot consistency guard",
+        "Never move a booted root to another NSLU2",
+        "never clone a root after its first boot",
+        "recovery fallback, not fail-closed deterministic identity",
+    ):
+        require(documentation_flat, text, "factory-MAC lifecycle documentation")
+
+    test_template = read(revival / "tests/factory-mac-profile-template.md")
+    test_template_flat = " ".join(test_template.split())
+    for text in (
+        "Canonical never-booted root image SHA-256:",
+        "Permanent unit-to-media binding:",
+        "Root has never booted on another NSLU2",
+        "No booted root was moved or cloned between units",
+        "No invalid-read DHCP recovery fallback occurred",
+    ):
+        require(test_template_flat, text, "factory-MAC hardware template")
 
     changed_paths = {
         line[6:]

@@ -7,13 +7,19 @@
 - OpenWrt commit:
 - Revival repository commit:
 - Image SHA-256:
+- Canonical never-booted root image SHA-256:
 - USB media model / serial:
+- Permanent unit-to-media binding:
 - Serial log:
 
 ## Preflight
 
 - [ ] Original Debian media disconnected
 - [ ] Expendable USB root identified
+- [ ] Root separately restored from the canonical never-booted image
+- [ ] Root has never booted on another NSLU2
+- [ ] Root was not cloned from a filesystem after its first boot
+- [ ] USB media assigned to this unit and labelled accordingly
 - [ ] Factory-MAC profile applied to a separate pinned checkout
 - [ ] `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`
 - [ ] `# CONFIG_MTD_PARTITIONED_MASTER is not set`
@@ -35,6 +41,7 @@
 - [ ] Globally administered
 - [ ] Unicast
 - [ ] All five observations agree
+- [ ] No invalid-read DHCP recovery fallback occurred
 
 ## Cold-boot matrix
 
@@ -46,6 +53,11 @@
 
 ## Multi-unit and button safety
 
+- Unit A media serial / canonical restore hash:
+- Unit B media serial / canonical restore hash:
+- Unit C media serial / canonical restore hash:
+- [ ] Each unit used its own separately restored, never-booted root
+- [ ] No booted root was moved or cloned between units
 - Other unit MACs / DHCP leases:
 - Simultaneous lease collision observed:
 - `/etc/rc.button/reset` absent:
@@ -55,8 +67,8 @@
 
 ## Result
 
-- [ ] PASS: stable per-unit factory identity, DHCP, remote control, and safe
-      reset/power behavior
+- [ ] PASS: stable per-unit factory identity on permanently bound roots, DHCP,
+      remote control, and safe reset/power behavior
 - [ ] FAIL
 - Failure boundary and rollback evidence:
 
