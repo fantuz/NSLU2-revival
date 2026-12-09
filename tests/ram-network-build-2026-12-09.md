@@ -2,16 +2,16 @@
 
 ## Result
 
-The [GitHub Actions build](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541) completed successfully on branch `feat/ram-network-console`. Its [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541/artifacts/16245969137) contains two **RAM-only** TFTP images plus manifests and inspection output. This is an offline build result, not a hardware network test.
+The [GitHub Actions build](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966) completed successfully on branch `feat/ram-network-console`. Its [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966/artifacts/16247816986) contains two **RAM-only** TFTP images plus manifests and inspection output. This is an offline build result, not a hardware network test.
 
 | Image | Size / RedBoot length | SHA-256 | POSIX `cksum` | Load address |
 | --- | --- | --- | --- | --- |
-| `nslu2-network-initramfs.cpio` | 260,588 / `0x0003f9ec` | `c72d3b0dc97a2cd4479ff55c3e5e5f4238bcbda1b2ce998426f1ba52bff00fdc` | `616222163 260588` | `0x01d00000` |
-| `nslu2-network-kernel.bin` | 3,141,223 / `0x002fee67` | `ae790e793038b30bfd6a2b72333d01ffbb3631ebb628c2935dbd17e8f8a883c0` | `2270427821 3141223` | `0x01000000` |
+| `nslu2-network-initramfs.cpio` | 261,068 / `0x0003fbcc` | `1d5eddd39779e5e16694a01eda5ee12a09b335733923ea4496dc62defb2b34e0` | `3481271075 261068` | `0x01d00000` |
+| `nslu2-network-kernel.bin` | 3,141,223 / `0x002fee67` | `b81433100c801c16eeadd20cdb866ef766bcedea8f2a1832fb11f7bd0067d3a7` | `2765161845 3141223` | `0x01000000` |
 
-The CI job verified the published OpenWrt rootfs SHA-256 `f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97`, the raw kernel SHA-256 `a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9`, and the extracted NPE-B firmware SHA-256 `124022441a9e0189dcfb507044c571f5eb9d7bc5bdb42390468513f30fb396fb`. The cpio's NPE-B was compared byte-for-byte to the source archive. CI confirmed the static ARM big-endian BusyBox binary and its `ifconfig`, `route`, `udhcpc`, `telnetd`, `timeout`, and shell applets through QEMU. It validated the cpio's `/dev/ptmx` character device (5:2), `/dev/pts`, DHCP script, login script, RAM address bounds, and checksums.
+The CI job verified the published OpenWrt rootfs SHA-256 `f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97`, the raw kernel SHA-256 `a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9`, and the extracted NPE-B firmware SHA-256 `124022441a9e0189dcfb507044c571f5eb9d7bc5bdb42390468513f30fb396fb`. The cpio's NPE-B was compared byte-for-byte to the source archive. CI confirmed the static ARM big-endian BusyBox binary and its `ifconfig`, `route`, `udhcpc`, `telnetd`, `timeout`, and shell applets through QEMU. It validated the cpio's `/dev/ptmx` character device (5:2), `/dev/pts`, DHCP script, login script, RAM address bounds, and checksums. A QEMU chroot check exercised the actual ARM big-endian login script: the prompt appeared, an incorrect token was denied, and the correct token reached the accepted marker.
 
-The static BusyBox was 234,652 bytes and its compressed rootfs archive 137,068 bytes. The uncompressed cpio was 260,588 bytes, within its reserved 1 MiB RAM window. The builder's DHCP attempt has a 20-second `timeout`; a missing lease selects `192.168.0.77/24`. The Telnet listener uses a boot-local random token printed on the receive-only serial console. None of these behaviors has been observed on the NSLU2 yet.
+The static BusyBox was 234,652 bytes and its compressed rootfs archive 137,068 bytes. The uncompressed cpio was 261,068 bytes, within its reserved 1 MiB RAM window. The builder's DHCP attempt has a 20-second `timeout`; a missing lease selects `192.168.0.77/24`. The Telnet listener uses a boot-local random token printed on the receive-only serial console. The login prompt uses the included `echo` applet; an earlier build's unavailable `printf` call was corrected before this artifact. The serial diagnostic now labels eth0 MAC, carrier, and operstate and prints dmesg on DHCP fallback. None of these behaviors has been observed on the NSLU2 yet.
 
 ## Prior serial-v2 observation
 
