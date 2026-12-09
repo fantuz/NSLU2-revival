@@ -56,7 +56,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -74,7 +74,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
-  for option in MKDIR KILL IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -121,7 +121,7 @@ else
   while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: eth0 failed'; done
 fi
 active_ip=
-if udhcpc -i eth0 -s /etc/udhcpc.script -n -q -t 3 -T 3; then
+if timeout -s KILL 20 udhcpc -i eth0 -s /etc/udhcpc.script -n -q -t 3 -T 3; then
   IFS= read -r active_ip </tmp/nslu2-ip || :
 fi
 case "$active_ip" in
