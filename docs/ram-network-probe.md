@@ -1,6 +1,7 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The PTY-corrected baseline passed router DHCP, token acceptance, and an interactive shell but used a random MAC and started before CRNG initialization. PR #26's first hardware trial then proved the fleet identity path: Linux read and applied RedBoot factory MAC `00:14:bf:62:ce:c2` before obtaining router lease `192.168.2.177`. Its first CRNG procfs reader falsely emitted a fatal marker and correctly left token/Telnet disabled; that run 48367229419 artifact 16313664231 is **hardware-rejected and superseded—do not use it**. Corrected [run 48377739197](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197) and [artifact 16320423392](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197/artifacts/16320423392) are green and independently verified. Hardware must still prove the corrected CRNG-ready listener/login path before merge. [Sanitized hardware evidence](../tests/network-probe-factory-mac-crng-hardware-2026-12-09.md).
+**Status (2026-12-10):** Corrected [run 48377739197](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197), [artifact 16320423392](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197/artifacts/16320423392), passed end to end on Unit A. Linux restored RedBoot factory MAC `00:14:bf:62:ce:c2` before router DHCP, waited roughly four minutes for `NSLU2_NET_CRNG_READY: entropy=256`, created the boot-local token and listener only afterward, and accepted an interactive PTY-backed shell at `192.168.2.177`. The token is deliberately absent from repository evidence. The earlier run 48367229419 artifact 16313664231 remains **hardware-rejected and superseded—do not use it**. [Sanitized hardware evidence](../tests/network-probe-factory-mac-crng-hardware-2026-12-09.md).
+
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -175,6 +176,6 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-Hardware has proved RAM userspace, devpts/PTMX, NPE-B, 100 Mb/s full-duplex link, authoritative router DHCP, the token gate, and an interactive shell. The new hardware trial additionally proved read-only factory-MAC recovery, application, sysfs verification, and DHCP ordering. The first CRNG reader artifact is rejected; corrected run 48377739197 has passed real-procfs and fail-closed CI but still needs one hardware boot through `NSLU2_NET_CRNG_READY`, listener startup, and accepted login.
+Hardware has now proved RAM userspace, devpts/PTMX, NPE-B, 100 Mb/s full-duplex link, authoritative router DHCP, read-only factory-MAC recovery and verification before DHCP, a roughly four-minute CRNG wait, token/listener creation only after readiness, token acceptance, and an interactive shell. Corrected run 48377739197 artifact 16320423392 is the accepted RAM diagnostic; the earlier CRNG-reader artifact remains rejected.
 
 Telnet remains clear text and is allowed only on a trusted diagnostic LAN. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1`. This procedure writes no NSLU2 flash and mounts no USB filesystem.
