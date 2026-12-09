@@ -79,6 +79,16 @@ jobs:
           grep -Fq 'all-zero or all-ff' out/network-rootfs/factory-mac-zero.txt
 
           sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
+          printf '\xff\xff\xff\xff\xff\xff' | sudo tee -a "$fake_nvmem" >/dev/null
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-ff.txt 2>&1; then
+            echo 'all-ff factory MAC was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'all-zero or all-ff' out/network-rootfs/factory-mac-ff.txt
+
+          sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
           printf '\x01\x00\x5e\x00\x00\x01' | sudo tee -a "$fake_nvmem" >/dev/null
           if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
             'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
@@ -113,6 +123,12 @@ jobs:
             > out/network-rootfs/crng-ready.txt 2>&1
           grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-ready.txt
           ! grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-rootfs/crng-ready.txt
+
+          printf '1024\n' | sudo tee "$entropy_file" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-above-threshold.txt 2>&1
+          grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=1024' out/network-rootfs/crng-above-threshold.txt
 
           printf '128\n' | sudo tee "$entropy_file" >/dev/null
           (
@@ -240,7 +256,10 @@ jobs:
           sh -n out/network-probe/read-factory-mac
           sh -n out/network-probe/wait-crng
           grep -Fq 'dd if="$nvmem_root/$redboot_mtd/nvmem"' out/network-probe/read-factory-mac
-          grep -Fq 'skip=$((0x3ffb0)) count=6' out/network-probe/read-factory-mac
+          grep -Fq 'skip=262064 count=6' out/network-probe/read-factory-mac
+          grep -Fq '0x3ffb0 is relative' out/network-probe/read-factory-mac
+          ! grep -Fq '$((' out/network-probe/read-factory-mac
+          ! grep -Fq '$((' out/network-probe/wait-crng
           ! sed '/^[[:space:]]*#/d' out/network-probe/read-factory-mac | grep -Eq '/dev/mtd|(^|[[:space:]])of='
           grep -Fq 'NSLU2_FACTORY_MAC_READ_FATAL' out/network-probe/read-factory-mac
           grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-probe/wait-crng
