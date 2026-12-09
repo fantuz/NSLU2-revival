@@ -11,7 +11,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 | DHCP network console | A corrected RAM-only image with NPE-B firmware, bounded DHCP, static fallback, and token-gated Telnet passed CI and QEMU login checks. [Build record](tests/ram-network-build-2026-12-09.md). **Ethernet, DHCP, and Telnet have not yet been tested on this unit.** |
 | USB root | The expendable Cruzer Blade was prepared with the published OpenWrt ext4 rootfs and detected as `sda: sda1` during a modern RAM boot. No USB-root mount or full OpenWrt userspace boot is verified. The original Debian media remains set aside. [Preparation record](tests/usb-rootfs-prep-2026-12-08.md). |
 | Other candidates | APEX, NetBSD, and small-OS experiments were built or inspected offline; they have not been booted on this unit. [Offline record](tests/offline-build-2026-12-08.md). |
-| Preservation | No experimental image has been written to NSLU2 flash. RedBoot and SysConf remain intact. |
+| Preservation | No experimental image has been written to NSLU2 flash. RedBoot is functional; this project has not changed SysConf. |
 
 The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), and optional persistent boot/recovery (M5). The next action is the [corrected RAM network trial](docs/ram-network-probe.md) with both USB ports empty and receive-only serial.
 ## Project files
@@ -35,4 +35,4 @@ The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a h
 - [Boot session template](tests/boot-session-template.md): record exact commands and observed results.
 - [Firmware inventory](firmware/README.md): provenance requirements for images saved here later.
 
-No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions intact while establishing a working RAM and USB boot path.
+No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions untouched while establishing a working RAM and USB boot path.
