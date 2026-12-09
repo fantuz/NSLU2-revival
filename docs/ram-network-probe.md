@@ -23,17 +23,22 @@ RedBoot and the booted Linux system can use different subnets on the same Ethern
 - After `exec`, the RAM probe broadcasts DHCP and the router assigns its reserved `192.168.2.x` address.
 - The host must provide TFTP only. Do not run a second DHCP server on the home LAN.
 
-For example, after substituting the wired interface name:
+Choose the host's layer-3 LAN interface, then add the recovery address. If a physical Ethernet device is enslaved to a bridge, select the bridge (for example `br0`), not the enslaved port. For a tagged recovery LAN, select the VLAN interface (for example `enp1s0.2`).
 
 ```sh
-nslu2_nic=enp1s0
-ip -br -4 addr show dev "$nslu2_nic"
-sudo ip addr add 192.168.0.2/24 dev "$nslu2_nic"
-ip -br -4 addr show dev "$nslu2_nic"
-ss -lunp | grep -E ':(67|69)([[:space:]]|$)' || :
+nslu2_l3=enp1s0
+ip -d link show dev "$nslu2_l3"
+ip -br -4 addr show dev "$nslu2_l3"
+sudo ip addr add 192.168.0.2/24 dev "$nslu2_l3"
+ip -br -4 addr show dev "$nslu2_l3"
+ip route get 192.168.0.1
+ip route get 192.168.2.1
+sudo ss -H -lunp | grep -E '192\.168\.0\.2:69([[:space:]]|$)|:67([[:space:]]|$)' || :
 ```
 
-If `ip addr add` reports that the address already exists, inspect the displayed addresses and do not add a duplicate. UDP port 69 is the expected TFTP listener. Nothing on the Linux host should listen on UDP port 67 while this interface is attached to the home LAN. A `dnsmasq` instance used only for TFTP must have no `dhcp-range`; the existing standalone `in.tftpd` setup is simpler.
+If `ip addr add` reports that the address already exists, inspect the displayed addresses and do not add a duplicate. The route to `192.168.0.1` must select `$nslu2_l3` with source `192.168.0.2`; the route to the home router at `192.168.2.1` must retain the host's normal `192.168.2.x` source and LAN path.
+
+Bind TFTP specifically to `192.168.0.2:69`, not `0.0.0.0:69` or `[::]:69`, and verify that exact local address with the `ss` command above. Nothing on the Linux host may listen on UDP port 67 while this interface is attached to the home LAN. A `dnsmasq` instance used only for TFTP must have no `dhcp-range`; the existing standalone `in.tftpd --listen --address 192.168.0.2:69 --secure /srv/tftp` setup is simpler. Do not proceed unless `ss` shows the specific TFTP bind and no UDP-port-67 listener.
 
 The `192.168.0.77/24` address is a deliberate last-resort recovery address, not the intended service address. It remains reachable from the TFTP host if router DHCP fails. It has no gateway, and only one NSLU2 should use that fallback on a segment at a time. The current artifact does not parse network settings from the kernel command line, so use the router reservation for this test rather than relying on RedBoot `exec -c`.
 
@@ -51,7 +56,7 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 4. Optionally capture DHCP before `exec`:
 
    ```sh
-   sudo tcpdump -ni "$nslu2_nic" -vv 'udp port 67 or udp port 68'
+   sudo tcpdump -ni "$nslu2_l3" -vv 'udp port 67 or udp port 68'
    ```
 
 5. Load the checksum-verified RAM pair and use plain `exec 0x01000000`.
@@ -69,6 +74,14 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 If the probe falls back to `192.168.0.77`, preserve the serial and DHCP capture; the missing OFFER or ACK is then evidence to diagnose, not a reason to start a competing DHCP server. An `ip neigh` state of `STALE` merely means the cached neighbour has not been used recently.
 
 This diagnostic image deliberately exits its DHCP client after receiving a lease and therefore does not renew it; it is intended for a short test. A persistent OpenWrt USB-root system uses `netifd` and `udhcpc` to obtain and renew the real router lease.
+
+After the RAM-only test is powered off, remove the temporary address only if this procedure added it:
+
+```sh
+sudo ip addr del 192.168.0.2/24 dev "$nslu2_l3"
+```
+
+Do not remove a pre-existing address that is part of the host's normal recovery configuration.
 
 ## Build and download
 
