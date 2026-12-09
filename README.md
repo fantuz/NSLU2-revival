@@ -24,6 +24,7 @@ The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a h
 - [Catch RedBoot over Ethernet](docs/network-redboot.md): a Linux-host procedure when no serial adapter is available.
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
+- [Graceful front power button](docs/graceful-power-button.md): GPIO-based shutdown and safe reset-button policy for a persistent USB-root image.
 - [First Linux RAM boot](docs/first-linux-ram-boot.md): the original cold-USB trial procedure and observations.
 - [RAM initramfs probe](docs/ram-initramfs-probe.md): current serial V2 image and exact checksums.
 - [Output-only RAM marker](docs/output-only-ram-marker.md): integrated fallback that prints a unique heartbeat without serial input; hardware trial pending.
