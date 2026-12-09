@@ -9,7 +9,10 @@ wait_seconds=${NSLU2_CRNG_WAIT_SECONDS:-5}
 
 while :; do
   entropy=
-  IFS= read -r entropy 2>/dev/null <"$entropy_file" || entropy=
+  # sysctl/procfs attributes may terminate a short read without a newline.
+  # cat reads the whole attribute in one request; command substitution removes
+  # its optional trailing newline without treating EOF-after-data as failure.
+  entropy="$(cat "$entropy_file" 2>/dev/null)" || entropy=
   case "$entropy" in
     ''|*[!0123456789]*)
       echo 'NSLU2_NET_CRNG_FATAL: entropy_avail was missing or non-numeric'
