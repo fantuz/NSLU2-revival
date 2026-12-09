@@ -44,8 +44,8 @@ JOBS=2 scripts/build-openwrt-6.18-baseline.sh \
 ```
 
 The script fetches exactly the commit in `source.lock`. If the work directory
-already exists, it must already be that revision and have no tracked changes;
-the script will not reset or replace it. The output path must be absent or an
+already exists, it must already be that revision and have no tracked or
+untracked source changes; the script will not reset, clean, or replace it. The output path must be absent or an
 empty real directory; a non-empty path or symlink is rejected so a retry cannot
 mix stale files (especially a factory image) into the published artifact.
 
@@ -79,6 +79,34 @@ only after the receive-only boot is captured and the wiring is known stable.
 Use only an expendable USB key whose root filesystem is on `/dev/sda1`. With no
 suitable key, `rootwait` will wait indefinitely after USB discovery; that is not
 evidence of a kernel crash.
+
+This raw candidate has **no initramfs**. It cannot reach userspace or initialize
+NPE Ethernet by itself: those require a compatible big-endian ARM USB root with
+the NPE-B firmware. Before moving the expendable key to Unit A, identify its
+partition explicitly and perform this read-only preflight on the build host
+(substitute its real partition for `/dev/sdX1`):
+
+```sh
+root_part=/dev/sdX1
+test "$(lsblk -nro FSTYPE "$root_part")" = ext4
+test -z "$(lsblk -nro MOUNTPOINTS "$root_part" | tr -d '[:space:]')"
+sudo install -d -m 0755 /mnt/nslu2-6.18-preflight
+sudo mount -o ro "$root_part" /mnt/nslu2-6.18-preflight
+trap 'sudo umount /mnt/nslu2-6.18-preflight' EXIT
+test -x /mnt/nslu2-6.18-preflight/sbin/init
+test -s /mnt/nslu2-6.18-preflight/lib/firmware/NPE-B
+if test -f /mnt/nslu2-6.18-preflight/etc/config/network; then
+  grep -Eq "eth0|dhcp" /mnt/nslu2-6.18-preflight/etc/config/network
+else
+  test -x /mnt/nslu2-6.18-preflight/bin/config_generate
+  grep -Fq "linksys,nslu2" /mnt/nslu2-6.18-preflight/etc/board.d/02_network
+fi
+sudo umount /mnt/nslu2-6.18-preflight
+trap - EXIT
+```
+
+A failed preflight is a stop condition. Do not substitute the preserved old
+Debian key or assume that kernel Ethernet support embeds the NPE firmware.
 
 1. Download the CI artifact and verify it in its directory:
 
@@ -120,7 +148,8 @@ flash experiment.
 ## Known limitations
 
 - CI proves reproducibility and static safety checks, not a physical boot.
-- This phase provides a kernel, not a newly built USB root filesystem.
+- This phase provides a kernel, not an initramfs or newly built USB root
+  filesystem; userspace and network require the separately verified USB root.
 - The DT currently pins root to `/dev/sda1`; device ordering with hubs or
   multiple keys is not tested.
 - No `-Os`, feature removal, initramfs, flash image, or automated fleet action
