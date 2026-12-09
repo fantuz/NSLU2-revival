@@ -115,7 +115,16 @@ def find_xz_image(raw: bytes) -> tuple[int, int, int]:
 def compiler_from_header(path: Path) -> str:
     text = path.read_text(encoding="utf-8")
     match = re.search(
-        r'^#define\s+LINUX_COMPILER\s+"([^"]+)"\s*(path: Path) -> tuple[int, int]:
+        r'^#define\s+LINUX_COMPILER\s+"([^"]+)"\s*$',
+        text,
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f"No LINUX_COMPILER in {path}")
+    return match.group(1)
+
+
+def posix_cksum(path: Path) -> tuple[int, int]:
     fields = subprocess.check_output(["cksum", str(path)], text=True).split()
     return int(fields[0]), int(fields[1])
 
