@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# RAM-only NSLU2 network diagnostic image. Build a static BusyBox with
+# DHCP, a static fallback address, and a token-gated temporary Telnet shell.
+# No key, flash partition, or running device is modified here.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$repo_root/out/network-rootfs"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+
+toolchain_file=openwrt-toolchain-25.12.5-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+toolchain_sha=12e7da4cebbb2f14bde1ad57575ba5388c5b53d16bb4efc7fb4cfd91176d49e6
+busybox_file=busybox-1.37.0.tar.bz2
+busybox_sha=3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
+
+# The primary CDN has produced truncated connections on hosted runners. Resume
+# the same checksum-pinned archive across OpenWrt's archive and mirror hosts.
+toolchain_ok=0
+for base in \
+  https://archive.openwrt.org/releases/25.12.5/targets/ixp4xx/generic \
+  https://openwrt.mirror.garr.it/mirrors/openwrt/releases/25.12.5/targets/ixp4xx/generic \
+  https://mirror.sjtu.edu.cn/openwrt/releases/25.12.5/targets/ixp4xx/generic \
+  https://downloads.openwrt.org/releases/25.12.5/targets/ixp4xx/generic; do
+  toolchain_url="$base/$toolchain_file"
+  if wget --https-only --tries=3 --timeout=30 --continue --progress=dot:giga \
+      --output-document="$work/$toolchain_file" "$toolchain_url"; then
+    if printf '%s  %s\n' "$toolchain_sha" "$work/$toolchain_file" | sha256sum -c -; then
+      toolchain_ok=1
+      break
+    fi
+    rm -f "$work/$toolchain_file"
+  fi
+done
+test "$toolchain_ok" -eq 1
+
+busybox_url=https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2
+curl --http1.1 --fail --location --retry 5 --retry-all-errors --silent --show-error \
+  --output "$work/$busybox_file" "$busybox_url"
+printf '%s  %s\n' "$busybox_sha" "$work/$busybox_file" | sha256sum -c -
+
+mkdir -p "$work/toolchain"
+tar --zstd -xf "$work/$toolchain_file" -C "$work/toolchain"
+compiler="$(find "$work/toolchain" -path '*/bin/armeb-openwrt-linux-muslgnueabi-gcc' -print -quit)"
+test -n "$compiler" && test -x "$compiler"
+prefix="${compiler%gcc}"
+"$compiler" -dumpmachine | grep -Eq '^armeb-'
+"$compiler" --version | head -n 1
+
+tar -xf "$work/$busybox_file" -C "$work"
+src="$work/busybox-1.37.0"
+export KCONFIG_NOTIMESTAMP=1
+
+(
+  cd "$src"
+  make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+    sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
+    printf 'CONFIG_%s=y\n' "$option" >> .config
+  done
+  sed -i '/^CONFIG_SH_IS_NONE=/d; /^# CONFIG_SH_IS_NONE is not set$/d' .config
+  make ARCH=arm CROSS_COMPILE="$prefix" oldconfig < <(yes '' 2>/dev/null)
+  grep -Fxq 'CONFIG_STATIC=y' .config
+  grep -Fxq 'CONFIG_LFS=y' .config
+  grep -Fxq 'CONFIG_ASH=y' .config
+  grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
+  grep -Fxq 'CONFIG_MOUNT=y' .config
+  grep -Fxq 'CONFIG_CAT=y' .config
+  grep -Fxq 'CONFIG_ECHO=y' .config
+  grep -Fxq 'CONFIG_UNAME=y' .config
+  grep -Fxq 'CONFIG_SLEEP=y' .config
+  grep -Fxq 'CONFIG_LS=y' .config
+  grep -Fxq 'CONFIG_DMESG=y' .config
+  grep -Fxq 'CONFIG_SETSID=y' .config
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+    grep -Fxq "CONFIG_${option}=y" .config
+  done
+  cp .config "$out/busybox.config"
+  make -j2 ARCH=arm CROSS_COMPILE="$prefix" busybox
+  make ARCH=arm CROSS_COMPILE="$prefix" CONFIG_PREFIX="$work/rootfs" install
+) 2>&1 | tee "$out/build.log"
+
+"${prefix}readelf" -h "$src/busybox" > "$out/elf-header.txt"
+grep -Eq 'Data:.*big endian' "$out/elf-header.txt"
+grep -Eq 'Machine:.*ARM' "$out/elf-header.txt"
+! "${prefix}readelf" -l "$src/busybox" | grep -q INTERP
+! "${prefix}readelf" -d "$src/busybox" | grep -q NEEDED
+test -L "$work/rootfs/bin/sh"
+
+stage="$work/rootfs"
+mkdir -p "$stage/sbin" "$stage/etc" "$stage/dev/pts" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root" "$stage/lib/firmware"
+rm -f "$stage/sbin/init"
+cat > "$stage/sbin/init" <<'EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export HOME=/root
+export PS1='NSLU2-net# '
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
+mkdir -p /dev/pts
+exec </dev/null >/dev/console 2>&1
+echo 'NSLU2_NET_INIT: RAM userspace reached; serial is output only'
+echo 'NSLU2_NET_IFACES:'
+ls /sys/class/net
+echo 'NSLU2_NET_FIRMWARE:'
+ls -l /lib/firmware/NPE-B
+if mount -t devpts devpts /dev/pts; then
+  echo 'NSLU2_NET_DEVPTS_OK'
+else
+  echo 'NSLU2_NET_DEVPTS_FAILED'
+fi
+# Bringing eth0 up is what makes the ixp4xx driver load NPE-B.
+if ifconfig eth0 0.0.0.0 up; then
+  echo 'NSLU2_NET_ETH0_UP'
+else
+  echo 'NSLU2_NET_ETH0_FAILED'
+  dmesg
+  while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: eth0 failed'; done
+fi
+active_ip=
+if timeout -s KILL 20 udhcpc -i eth0 -s /etc/udhcpc.script -n -q -t 3 -T 3; then
+  IFS= read -r active_ip </tmp/nslu2-ip || :
+fi
+case "$active_ip" in
+  '') 
+    echo 'NSLU2_NET_DHCP_NO_LEASE: kernel diagnostics follow'
+    dmesg
+    active_ip=192.168.0.77
+    if ifconfig eth0 "$active_ip" netmask 255.255.255.0 up; then
+      echo 'NSLU2_NET_STATIC_FALLBACK: 192.168.0.77/24'
+    else
+      echo 'NSLU2_NET_STATIC_FAILED'
+      dmesg
+      while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: static failed'; done
+    fi
+    ;;
+  *)
+    echo "NSLU2_NET_DHCP_OK: $active_ip"
+    ;;
+esac
+ifconfig eth0
+cat /proc/net/dev
+echo 'NSLU2_NET_MAC:'
+cat /sys/class/net/eth0/address
+echo 'NSLU2_NET_CARRIER:'
+cat /sys/class/net/eth0/carrier
+echo 'NSLU2_NET_OPERSTATE:'
+cat /sys/class/net/eth0/operstate
+IFS= read -r token </proc/sys/kernel/random/uuid || token=
+case "$token" in
+  '')
+    echo 'NSLU2_NET_TOKEN_FAILED: no random UUID; Telnet disabled'
+    while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: token failed'; done
+    ;;
+esac
+umask 077
+echo "$token" >/tmp/nslu2-token
+echo "NSLU2_NET_TOKEN: $token"
+echo "NSLU2_NET_TELNET_START: $active_ip port 2323"
+telnetd -F -b "$active_ip" -p 2323 -l /sbin/ram-login &
+telnet_pid=$!
+sleep 2
+if kill -0 "$telnet_pid" 2>/dev/null; then
+  echo "NSLU2_NET_LISTENING: $active_ip:2323"
+else
+  echo 'NSLU2_NET_TELNET_FAILED'
+  dmesg
+fi
+while :; do sleep 30; echo "NSLU2_NET_HEARTBEAT: $active_ip"; done
+EOF
+chmod 0755 "$stage/sbin/init"
+sh -n "$stage/sbin/init"
+cat > "$stage/etc/udhcpc.script" <<'EOF'
+#!/bin/sh
+# BusyBox udhcpc passes interface, ip, subnet, and router as environment.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+case "$1" in
+  deconfig)
+    ifconfig "$interface" 0.0.0.0 up
+    ;;
+  bound|renew)
+    ifconfig "$interface" "$ip" netmask "$subnet" up || exit 1
+    set -- $router
+    case "$1" in
+      '') ;;
+      *) route add default gw "$1" dev "$interface" 2>/dev/null || : ;;
+    esac
+    echo "$ip" >/tmp/nslu2-ip
+    echo "NSLU2_NET_DHCP_BOUND: ip=$ip subnet=$subnet router=$router" >/dev/console
+    ;;
+esac
+EOF
+chmod 0755 "$stage/etc/udhcpc.script"
+sh -n "$stage/etc/udhcpc.script"
+cat > "$stage/sbin/ram-login" <<'EOF'
+#!/bin/sh
+# One boot-local token is printed only on serial output.
+IFS= read -r expected </tmp/nslu2-token || exit 1
+case "$expected" in '') exit 1 ;; esac
+echo 'NSLU2 RAM diagnostic token (paste, then press Enter):'
+IFS= read -r entered || exit 1
+case "$entered" in
+  "$expected") echo "NSLU2_NET_LOGIN_ACCEPTED"; exec /bin/sh -i ;;
+  *) echo 'Denied'; exit 1 ;;
+esac
+EOF
+chmod 0755 "$stage/sbin/ram-login"
+sh -n "$stage/sbin/ram-login"
+printf 'NSLU2 RAM-only network diagnostic\n' > "$stage/etc/issue.net"
+sudo mknod -m 600 "$stage/dev/console" c 5 1
+sudo mknod -m 666 "$stage/dev/null" c 1 3
+sudo mknod -m 600 "$stage/dev/ttyS0" c 4 64
+sudo mknod -m 666 "$stage/dev/ptmx" c 5 2
+archive="$repo_root/out/mini-os/openwrt-2025/rootfs.tar.gz"
+archive_sha=f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97
+printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c -
+firmware_entry="$(tar -tzf "$archive" | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
+test -n "$firmware_entry"
+tar -xOzf "$archive" "$firmware_entry" > "$stage/lib/firmware/NPE-B"
+test -s "$stage/lib/firmware/NPE-B"
+sha256sum "$stage/lib/firmware/NPE-B" > "$out/npe-b.sha256"
+chmod 1777 "$stage/tmp"
+test -x "$stage/sbin/init"
+test -c "$stage/dev/console"
+
+cp "$src/busybox" "$out/busybox"
+cp "$src/.config" "$out/busybox.config"
+tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+  -czf "$out/mini-rootfs.tar.gz" -C "$stage" .
+
+{
+  printf 'Toolchain: %s\n' "$toolchain_url"
+  printf 'Toolchain SHA-256: %s\n' "$toolchain_sha"
+  printf 'BusyBox source: %s\n' "$busybox_url"
+  printf 'BusyBox source SHA-256: %s\n' "$busybox_sha"
+  printf 'Published NSLU2 rootfs SHA-256: %s\n' "$archive_sha"
+  printf 'NPE-B firmware source: %s in %s\n' "$firmware_entry" "$archive"
+  cat "$out/npe-b.sha256"
+  printf 'Compiler: '
+  "$compiler" --version | head -n 1
+  printf 'Machine: '
+  "$compiler" -dumpmachine
+  file "$out/busybox"
+  stat -c '%n %s bytes' "$out/busybox" "$out/mini-rootfs.tar.gz"
+  (cd "$out" && sha256sum busybox busybox.config mini-rootfs.tar.gz)
+} > "$out/manifest.txt"
+cat "$out/manifest.txt"
+grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
