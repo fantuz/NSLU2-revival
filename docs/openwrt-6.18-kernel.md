@@ -16,7 +16,7 @@ recorded in [`kernel/openwrt-6.18.66/source.lock`](../kernel/openwrt-6.18.66/sou
 The only OpenWrt selection fragment is
 [`openwrt.seed.config`](../kernel/openwrt-6.18.66/openwrt.seed.config). Phase 1
 has no kernel override or trim fragment. The lock and seed also pin the kernel
-build identity to `nslu2-revival@reproducible`; otherwise Linux embeds the
+build identity to `nslu2-revival@ci`; otherwise Linux embeds the
 ephemeral CI runner hostname twice and changes the derived GNU build ID.
 
 The CI artifact is named `nslu2-openwrt-6.18.66-baseline` and contains:
@@ -56,7 +56,7 @@ Before packaging, the build fails unless all of these remain true:
 - OpenWrt resolves exactly to `ixp4xx/generic/linksys_nslu2` and Linux 6.18.66;
 - the generated kernel release is exactly 6.18.66, `LINUX_COMPILER` reports
   the pinned GCC 15.3.0, and `compile.h` reports exactly
-  `nslu2-revival@reproducible`;
+  `nslu2-revival@ci`;
 - big-endian IXP4xx, appended DTB, serial console, PCI, NPE Ethernet, Realtek
   PHY, SCSI, ext4, and USB storage/host support are built in;
 - known future removal candidates and performance optimization remain enabled,
