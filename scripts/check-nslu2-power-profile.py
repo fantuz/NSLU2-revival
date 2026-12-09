@@ -59,6 +59,7 @@ def main() -> None:
 
     profile = args.profile.read_text(encoding="utf-8")
     for line in (
+        "CONFIG_IMAGEOPT=y",
         "CONFIG_PACKAGE_kmod-input-gpio-keys=y",
         "CONFIG_PACKAGE_kmod-button-hotplug=y",
         "# CONFIG_PACKAGE_kmod-gpio-button-hotplug is not set",
