@@ -44,7 +44,7 @@ jobs:
           for flag in '-i' '-s' '-n' '-q' '-t' '-T'; do
             grep -Fq -- "$flag" out/network-rootfs/udhcpc-help.txt
           done
-      - name: Exercise token gate and PTY-backed Telnet under QEMU
+      - name: Exercise token gate and PTY-backed Telnet
         run: |
           testroot="$(mktemp -d)"
           telnet_pid=
