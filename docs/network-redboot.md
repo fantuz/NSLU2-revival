@@ -30,6 +30,8 @@ Power on normally, **without holding Reset**. The script repeatedly attempts the
 
 Before waiting, the helper prints the host source address selected by its route probe. The optional `--expect-source` check stops before power-on if it is not `192.168.0.2`. On success it reports the TCP connection attempt, elapsed time, and number of Ctrl-C bytes sent. On timeout it reports TCP attempts, successful connections, boot countdowns seen, Ctrl-C bytes sent, and the last socket error. If there were no TCP connections, check `ip route get 192.168.0.1` and `ip neigh show 192.168.0.1 dev enp1s0`, then check the switch path. If TCP connected but no stable prompt appeared, repeat with the serial adapter fully detached. The helper waits briefly to confirm a stable interactive prompt, since an automatic boot command can also print `RedBoot>`.
 
+Each TCP attempt stays pending for up to one second so a cold ARP lookup or SYN handshake is not discarded after 150 milliseconds. A definite connection refusal still triggers a quick retry. This change does not bypass ARP or switch forwarding; the optional static neighbor below is the next experiment if the timeout still reports zero TCP connections.
+
 ### Optional: avoid ARP delay
 
 The RedBoot Telnet window is about two seconds. If the Linux host is still resolving ARP during that window, an optional static neighbor entry can remove that delay. Use the **actual MAC address of the particular NSLU2 being tested**; you have three units, so do not reuse an address from another one. This changes only the Linux host's neighbor table. On the isolated Ethernet link, with `enp1s0` replaced by the actual wired interface:
