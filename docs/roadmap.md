@@ -11,6 +11,7 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 | **[M3 — USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12)** | Pending M2 or another control channel | Detect the expendable key, create or discover `/dev/sda1`, mount ext4 first for inspection, then run the published OpenWrt root filesystem. Record `/proc/mounts`, boot log, network address, and a repeated clean boot/shutdown. Keep the original Debian key aside. |
 | **[M4 — Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13)** | Pending a stable M2/M3 baseline | Reproduce a kernel from a recorded source commit and saved `.config`; change one group of options at a time; compare compressed size, decompressed Image, boot memory, Ethernet, USB, and ext4. Preserve the known-working RAM image. A different userspace such as Debian is a subsequent experiment on the fresh key. |
 | **[M5 — Optional persistent boot and recovery](https://github.com/fantuz/NSLU2-revival/issues/14)** | Deferred | Only after M2–M4: document backup of original flash and USB, a verified recovery path, a reviewed persistent image, and a separate explicit decision to flash. The proof of concept does not require a flash write. |
+| **[M6 — Tiny-appliance service profiles](https://github.com/fantuz/NSLU2-revival/issues/16)** | Design captured; pending a stable M2–M4 base | Qualify one bounded role at a time from the [service-profile plan](service-profiles.md). Preserve source/package locks, at least 8 MiB idle `MemAvailable`, controlled shutdown, explicit port/log limits, repeated cold boots, workload evidence, and a 24–72 hour soak. |
 
 ## Immediate sequence
 
@@ -18,6 +19,7 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 2. If M2 fails, preserve the full serial and host logs. Separate firmware/PHY startup, link, DHCP, IP reachability, and Telnet/PTY failures before changing the image. The [output-only RAM marker](output-only-ram-marker.md) is an integrated, CI-checked fallback for isolating serial output; it has not been tried on this board.
 3. For M3, add a block device node for the spare key: the minimal initramfs has no `/dev/sda1`. A fixed one-key trial can stage block major 8, minor 1; a later multi-key/hub procedure should discover devices via sysfs or `mdev`. Mount read-only for the first inspection.
 4. After a working M2/M3 baseline, start M4 as a separate kernel branch. The current probe patches a published zImage's device tree; it does not rebuild or shrink the kernel. Keep M5 optional.
+5. Treat M6 as three separate appliance experiments, not a package bundle: recovery shepherd first, then a DNS canary and ChaosKey/time node after the base image has measurable headroom.
 
 ## Integration and evidence rules
 
