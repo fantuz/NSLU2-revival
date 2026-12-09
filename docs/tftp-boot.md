@@ -1,6 +1,6 @@
 # TFTP transfer to NSLU2 RAM
 
-**Status:** the owner's RedBoot 1.92 [TFTP-loaded and checksummed the raw kernel in RAM](../tests/tftp-ram-transfer-2026-12-08.md). Kernel execution has not yet been tried on the unit.
+**Status:** the owner's RedBoot 1.92 [TFTP-loaded and checksummed the raw kernel in RAM](../tests/tftp-ram-transfer-2026-12-08.md). A later RAM-only `exec` was attempted, but a successful Linux boot has not been confirmed.
 
 This first stage verifies that the published OpenWrt kernel can be fetched into RAM. It does not boot Linux or change flash. Keep both USB keys detached. The host uses `192.168.0.2/24`; this unit's RedBoot uses `192.168.0.1/24`. See the [network setup](network-redboot.md) and [observed RedBoot banner](../tests/redboot-first-session-2026-12-08.md).
 
@@ -78,3 +78,4 @@ For a later boot test that can be observed without serial, connect **the NSLU2, 
 | Linux with the published OpenWrt USB root filesystem | Expected DHCP lease `192.168.2.x` | Home router supplies the lease; check its lease list, then try SSH at the assigned address. |
 
 The [image author says](https://dflund.se/~triad/krad/linksys-nslu2/) this particular root filesystem disables `odhcpd`, `dnsmasq`, and the firewall and obtains its own address by DHCP. A direct NSLU2-to-host cable while the host reaches the home router only over Wi-Fi will **not** deliver the NSLU2's DHCP broadcasts to that router unless the host is explicitly configured to bridge or relay them. The project's [small BusyBox root filesystem](mini-rootfs.md) has no network service, so it cannot serve as the no-serial DHCP check. The RAM-only transfer in this playbook does not test the Linux DHCP stage.
+
