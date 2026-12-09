@@ -33,6 +33,288 @@ jobs:
           tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz | grep -E '(^|/)lib/firmware/NPE-B$'
       - name: Compile static big-endian BusyBox and package NPE-B rootfs
         run: bash scripts/build-network-rootfs.sh
+      - name: Regress real procfs entropy read under native BusyBox ash
+        run: |
+          timeout 30s env NSLU2_CRNG_WAIT_SECONDS=1 \
+            out/network-rootfs/busybox-native-pty-test sh scripts/wait-crng.sh \
+            > out/network-rootfs/crng-real-procfs.txt 2>&1
+          grep -Eq '^NSLU2_NET_CRNG_READY: entropy=[0-9]+        run: |
+          qemu-armeb-static out/network-rootfs/busybox --list > out/network-rootfs/applets.txt
+          for applet in ifconfig route udhcpc telnetd mount mkdir kill sh dd hexdump sed; do
+            grep -Fxq "$applet" out/network-rootfs/applets.txt
+          done
+          qemu-armeb-static out/network-rootfs/busybox telnetd --help > out/network-rootfs/telnetd-help.txt 2>&1 || :
+          for flag in '-F' '-b' '-p' '-l'; do
+            grep -Fq -- "$flag" out/network-rootfs/telnetd-help.txt
+          done
+          qemu-armeb-static out/network-rootfs/busybox udhcpc --help > out/network-rootfs/udhcpc-help.txt 2>&1 || :
+          for flag in '-i' '-s' '-n' '-q' '-t' '-T'; do
+            grep -Fq -- "$flag" out/network-rootfs/udhcpc-help.txt
+          done
+      - name: Exercise factory-MAC parser and CRNG gate under QEMU
+        run: |
+          testroot="$(mktemp -d)"
+          cleanup() {
+            sudo rm -rf "$testroot"
+          }
+          trap cleanup EXIT
+          sudo tar --numeric-owner -xzf out/network-rootfs/mini-rootfs.tar.gz -C "$testroot"
+          sudo install -m 0755 /usr/bin/qemu-armeb-static "$testroot/usr/bin/qemu-armeb-static"
+
+          fake_mtd="$testroot/tmp/fake-sys/class/mtd/mtd7"
+          fake_nvmem="$testroot/tmp/fake-sys/bus/nvmem/devices/mtd7/nvmem"
+          sudo mkdir -p "$fake_mtd" "$(dirname "$fake_nvmem")"
+          printf 'RedBoot\n' | sudo tee "$fake_mtd/name" >/dev/null
+          sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
+          printf '\x00\x14\xbf\x62\xce\xc2' | sudo tee -a "$fake_nvmem" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-valid.txt 2>&1
+          grep -Fxq '00:14:bf:62:ce:c2' out/network-rootfs/factory-mac-valid.txt
+
+          sudo truncate -s 0 "$fake_nvmem"
+          sudo truncate -s $((0x3ffb0 + 6)) "$fake_nvmem"
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-zero.txt 2>&1; then
+            echo 'all-zero factory MAC was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'all-zero or all-ff' out/network-rootfs/factory-mac-zero.txt
+
+          sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
+          printf '\xff\xff\xff\xff\xff\xff' | sudo tee -a "$fake_nvmem" >/dev/null
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-ff.txt 2>&1; then
+            echo 'all-ff factory MAC was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'all-zero or all-ff' out/network-rootfs/factory-mac-ff.txt
+
+          sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
+          printf '\x01\x00\x5e\x00\x00\x01' | sudo tee -a "$fake_nvmem" >/dev/null
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-multicast.txt 2>&1; then
+            echo 'multicast factory MAC was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'multicast, not unicast' out/network-rootfs/factory-mac-multicast.txt
+
+          sudo truncate -s $((0x3ffb0 + 5)) "$fake_nvmem"
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-short.txt 2>&1; then
+            echo 'short factory field was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'exactly 6 bytes' out/network-rootfs/factory-mac-short.txt
+
+          printf 'not-redboot\n' | sudo tee "$fake_mtd/name" >/dev/null
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
+            > out/network-rootfs/factory-mac-missing.txt 2>&1; then
+            echo 'missing RedBoot MTD was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fq 'not found by sysfs name' out/network-rootfs/factory-mac-missing.txt
+
+          entropy_file="$testroot/tmp/fake-entropy"
+          printf '256\n' | sudo tee "$entropy_file" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-ready.txt 2>&1
+          grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-ready.txt
+          ! grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-rootfs/crng-ready.txt
+
+          # A procfs/sysctl read can end at EOF without a line delimiter.
+          # The old shell-read path cleared the assigned bytes on that status.
+          printf '256' | sudo tee "$entropy_file" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-eof-after-data.txt 2>&1
+          grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-eof-after-data.txt
+
+          printf '1024\n' | sudo tee "$entropy_file" >/dev/null
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-above-threshold.txt 2>&1
+          grep -Fxq 'NSLU2_NET_CRNG_READY: entropy=1024' out/network-rootfs/crng-above-threshold.txt
+
+          printf '128\n' | sudo tee "$entropy_file" >/dev/null
+          (
+            sleep 2
+            printf '256\n' | sudo tee "$entropy_file" >/dev/null
+          ) &
+          entropy_writer=$!
+          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-wait-ready.txt 2>&1
+          wait "$entropy_writer"
+          grep -Fq 'NSLU2_NET_CRNG_WAIT: entropy=128' out/network-rootfs/crng-wait-ready.txt
+          grep -Fq 'NSLU2_NET_CRNG_READY: entropy=256' out/network-rootfs/crng-wait-ready.txt
+
+          printf 'invalid\n' | sudo tee "$entropy_file" >/dev/null
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-invalid.txt 2>&1; then
+            echo 'invalid entropy source was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fxq 'NSLU2_NET_CRNG_FATAL: entropy_avail was missing or non-numeric' out/network-rootfs/crng-invalid.txt
+      - name: Exercise token gate and PTY-backed Telnet
+        run: |
+          testroot="$(mktemp -d)"
+          telnet_pid=
+          cleanup() {
+            if [ -n "$telnet_pid" ]; then
+              sudo kill "$telnet_pid" 2>/dev/null || :
+              wait "$telnet_pid" 2>/dev/null || :
+            fi
+            if mountpoint -q "$testroot/dev/pts"; then
+              sudo umount "$testroot/dev/pts"
+            fi
+            sudo rm -rf "$testroot"
+          }
+          trap cleanup EXIT
+          sudo tar --numeric-owner -xzf out/network-rootfs/mini-rootfs.tar.gz -C "$testroot"
+          sudo install -m 0755 /usr/bin/qemu-armeb-static "$testroot/usr/bin/qemu-armeb-static"
+          printf 'test-token-1234\n' | sudo tee "$testroot/tmp/nslu2-token" >/dev/null
+          printf 'wrong-token\n' | timeout 10s sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh /sbin/ram-login > out/network-rootfs/login-denied.txt 2>&1 || :
+          grep -Fq 'NSLU2 RAM diagnostic token (paste, then press Enter):' out/network-rootfs/login-denied.txt
+          grep -Fxq 'Denied' out/network-rootfs/login-denied.txt
+          ! grep -Fq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/login-denied.txt
+          printf 'test-token-1234\nexit\n' | timeout 10s sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh /sbin/ram-login > out/network-rootfs/login-accepted.txt 2>&1 || :
+          grep -Fq 'NSLU2 RAM diagnostic token (paste, then press Enter):' out/network-rootfs/login-accepted.txt
+          grep -Fq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/login-accepted.txt
+
+          test -L "$testroot/dev/ptmx"
+          test "$(readlink "$testroot/dev/ptmx")" = pts/ptmx
+          sudo mount -t devpts -o gid=5,mode=620,ptmxmode=0666 devpts "$testroot/dev/pts"
+          test -c "$testroot/dev/pts/ptmx"
+          stat -c '%n %F mode=%a gid=%g' "$testroot/dev/ptmx" "$testroot/dev/pts/ptmx" > out/network-rootfs/pty-layout.txt
+          # QEMU user mode validates the big-endian binary and scripts above, but
+          # telnetd's fork/exec PTY path is unstable under qemu-user. Replace only
+          # the testroot BusyBox with the same source/config built for the runner,
+          # then exercise the complete PTY-backed network session natively.
+          sudo install -m 0755 out/network-rootfs/busybox-native-pty-test "$testroot/bin/busybox"
+          sudo chroot "$testroot" /usr/sbin/telnetd \
+            -F -b 127.0.0.1 -p 23230 -l /sbin/ram-login \
+            > out/network-rootfs/pty-telnetd.log 2>&1 &
+          telnet_pid=$!
+          python3 - <<'PY'
+          import socket
+          import time
+
+          deadline = time.monotonic() + 15
+          connection = None
+          while time.monotonic() < deadline:
+              try:
+                  connection = socket.create_connection(("127.0.0.1", 23230), timeout=1)
+                  break
+              except OSError:
+                  time.sleep(0.2)
+          if connection is None:
+              raise SystemExit("PTY-backed telnetd did not accept a connection")
+
+          connection.settimeout(2)
+          transcript = bytearray()
+
+          def receive_until(marker, timeout=10):
+              end = time.monotonic() + timeout
+              while marker not in transcript and time.monotonic() < end:
+                  try:
+                      part = connection.recv(4096)
+                  except TimeoutError:
+                      continue
+                  if not part:
+                      break
+                  transcript.extend(part)
+              if marker not in transcript:
+                  raise SystemExit(f"missing Telnet marker {marker!r}: {bytes(transcript)!r}")
+
+          receive_until(b"NSLU2 RAM diagnostic token")
+          connection.sendall(b"test-token-1234\r\n")
+          receive_until(b"NSLU2_NET_LOGIN_ACCEPTED")
+          connection.sendall(b"echo NSLU2_NET_PTY_LOGIN_OK\r\nexit\r\n")
+          receive_until(b"NSLU2_NET_PTY_LOGIN_OK")
+          connection.close()
+          with open("out/network-rootfs/pty-telnet-session.bin", "wb") as output:
+              output.write(transcript)
+          PY
+          grep -aFq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/pty-telnet-session.bin
+          grep -aFq 'NSLU2_NET_PTY_LOGIN_OK' out/network-rootfs/pty-telnet-session.bin
+          ! grep -Fq "can't find free pty" out/network-rootfs/pty-telnetd.log
+      - name: Build and validate RAM-only network probe
+        run: |
+          python3 scripts/make-network-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/network-rootfs/mini-rootfs.tar.gz \
+            --out out/network-probe
+          cpio -it < out/network-probe/nslu2-network-initramfs.cpio | tee out/network-probe/cpio-list.txt
+          for entry in init bin/sh dev/console dev/ptmx dev/pts lib/firmware/NPE-B etc/udhcpc.script sbin/ram-login sbin/read-factory-mac sbin/wait-crng; do
+            grep -Fxq "$entry" out/network-probe/cpio-list.txt
+          done
+          cpio -i --to-stdout init < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/init.txt
+          cpio -i --to-stdout etc/udhcpc.script < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/udhcpc.script
+          cpio -i --to-stdout sbin/ram-login < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/ram-login
+          cpio -i --to-stdout sbin/read-factory-mac < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/read-factory-mac
+          cpio -i --to-stdout sbin/wait-crng < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/wait-crng
+          cpio -i --to-stdout lib/firmware/NPE-B < out/network-probe/nslu2-network-initramfs.cpio > out/network-probe/NPE-B
+          sh -n out/network-probe/init.txt
+          sh -n out/network-probe/udhcpc.script
+          sh -n out/network-probe/ram-login
+          sh -n out/network-probe/read-factory-mac
+          sh -n out/network-probe/wait-crng
+          grep -Fq 'dd if="$nvmem_root/$redboot_mtd/nvmem"' out/network-probe/read-factory-mac
+          grep -Fq 'skip=262064 count=6' out/network-probe/read-factory-mac
+          grep -Fq '0x3ffb0 is relative' out/network-probe/read-factory-mac
+          ! grep -Fq '$((' out/network-probe/read-factory-mac
+          ! grep -Fq '$((' out/network-probe/wait-crng
+          ! sed '/^[[:space:]]*#/d' out/network-probe/read-factory-mac | grep -Eq '/dev/mtd|(^|[[:space:]])of='
+          grep -Fq 'NSLU2_FACTORY_MAC_READ_FATAL' out/network-probe/read-factory-mac
+          grep -Fq 'NSLU2_NET_CRNG_WAIT' out/network-probe/wait-crng
+          grep -Fq 'NSLU2_NET_CRNG_READY' out/network-probe/wait-crng
+          grep -Fq 'NSLU2_NET_CRNG_FATAL' out/network-probe/wait-crng
+          grep -Fq 'entropy="$(cat "$entropy_file" 2>/dev/null)" || entropy=' out/network-probe/wait-crng
+          ! grep -Fq 'read -r entropy' out/network-probe/wait-crng
+          grep -Fq 'bound|renew)' out/network-probe/udhcpc.script
+          grep -Fq 'NSLU2_NET_DHCP_BOUND' out/network-probe/udhcpc.script
+          grep -Fq 'NSLU2_NET_STATIC_FALLBACK' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_FACTORY_MAC_READ' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_FACTORY_MAC_APPLIED' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_FACTORY_MAC_FATAL' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_CRNG_FATAL' out/network-probe/init.txt
+          factory_line="$(grep -nF 'NSLU2_NET_FACTORY_MAC_APPLIED' out/network-probe/init.txt | cut -d: -f1)"
+          eth_up_line="$(grep -nF 'if ifconfig eth0 0.0.0.0 up; then' out/network-probe/init.txt | cut -d: -f1)"
+          dhcp_line="$(grep -nF 'udhcpc -i eth0' out/network-probe/init.txt | cut -d: -f1)"
+          crng_line="$(grep -nF 'if /sbin/wait-crng; then' out/network-probe/init.txt | cut -d: -f1)"
+          uuid_line="$(grep -nF 'IFS= read -r token </proc/sys/kernel/random/uuid' out/network-probe/init.txt | cut -d: -f1)"
+          telnet_line="$(grep -nF 'telnetd -F -b' out/network-probe/init.txt | cut -d: -f1)"
+          test "$factory_line" -lt "$eth_up_line"
+          test "$eth_up_line" -lt "$dhcp_line"
+          test "$crng_line" -lt "$uuid_line"
+          test "$uuid_line" -lt "$telnet_line"
+          grep -Fq 'NSLU2_NET_TOKEN' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_LISTENING' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token' out/network-probe/init.txt
+          entry="$(tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
+          test -n "$entry"
+          tar -xOzf out/mini-os/openwrt-2025/rootfs.tar.gz "$entry" | cmp - out/network-probe/NPE-B
+          (cd out/network-probe && sha256sum nslu2-network-initramfs.cpio nslu2-network-kernel.bin | tee sha256.txt)
+          (cd out/network-probe && cksum nslu2-network-initramfs.cpio nslu2-network-kernel.bin | tee posix-cksum.txt)
+      - name: Save build record and candidate images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-dhcp-network-ram-probe
+          path: |
+            out/network-rootfs/
+            out/network-probe/
+          if-no-files-found: warn
+ out/network-rootfs/crng-real-procfs.txt
+          ! grep -Fq 'NSLU2_NET_CRNG_FATAL' out/network-rootfs/crng-real-procfs.txt
       - name: Check applets and their command-line switches under QEMU
         run: |
           qemu-armeb-static out/network-rootfs/busybox --list > out/network-rootfs/applets.txt
