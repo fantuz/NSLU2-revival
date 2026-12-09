@@ -1,5 +1,27 @@
 # NSLU2 revival
 
+<!-- project-badges:start -->
+<p align="center">
+  <!-- Reproducible builds and recovery helpers on the default branch -->
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml/badge.svg?branch=main" alt="OpenWrt 6.18 NSLU2 baseline build on main" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-network-ram-probe.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-network-ram-probe.yml/badge.svg?branch=main" alt="RAM network probe build on main" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml/badge.svg?branch=main" alt="RedBoot helper tests on main" height="20"></a>
+  <br>
+  <!-- Durable hardware facts and the current experimental safety boundary -->
+  <a href="docs/hardware-intake.md"><img src="https://img.shields.io/badge/hardware-Linksys%20NSLU2-507269" alt="Hardware: Linksys NSLU2" height="20"></a>
+  <a href="docs/first-linux-ram-boot.md"><img src="https://img.shields.io/badge/architecture-ARMv5TE%20big--endian-555555" alt="Architecture: ARMv5TE big-endian" height="20"></a>
+  <a href="docs/tftp-boot.md"><img src="https://img.shields.io/badge/boot-RedBoot%20%2B%20TFTP-365aa2" alt="Boot path: RedBoot and TFTP" height="20"></a>
+  <a href="docs/recovery.md"><img src="https://img.shields.io/badge/safety-RAM--only%20first-176d5e" alt="Safety boundary: RAM-only first" height="20"></a>
+  <a href="docs/roadmap.md"><img src="https://img.shields.io/badge/status-experimental-d97706" alt="Project status: experimental" height="20"></a>
+  <br>
+  <!-- Repository activity -->
+  <a href="https://github.com/fantuz/NSLU2-revival/stargazers"><img src="https://img.shields.io/github/stars/fantuz/NSLU2-revival?style=flat" alt="GitHub stars" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/issues"><img src="https://img.shields.io/github/issues/fantuz/NSLU2-revival" alt="Open issues" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/pulls"><img src="https://img.shields.io/github/issues-pr/fantuz/NSLU2-revival" alt="Open pull requests" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/commits/main"><img src="https://img.shields.io/github/last-commit/fantuz/NSLU2-revival/main" alt="Last commit on main" height="20"></a>
+</p>
+<!-- project-badges:end -->
+
 A proof of concept for running a recent Linux kernel on an original Linksys NSLU2 (Intel IXP420, 32 MiB RAM, 8 MiB flash) with its root filesystem on USB. This repository records sources, repeatable procedures, firmware provenance, and observed results.
 
 ## Status — 2026-12-09
