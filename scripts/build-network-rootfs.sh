@@ -56,7 +56,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -74,7 +74,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -107,10 +107,13 @@ echo 'NSLU2_NET_IFACES:'
 ls /sys/class/net
 echo 'NSLU2_NET_FIRMWARE:'
 ls -l /lib/firmware/NPE-B
-if mount -t devpts devpts /dev/pts; then
-  echo 'NSLU2_NET_DEVPTS_OK'
+if mount -t devpts -o gid=5,mode=620,ptmxmode=0666 devpts /dev/pts; then
+  echo 'NSLU2_NET_DEVPTS_OK: gid=5 mode=620 ptmxmode=0666'
+  ls -l /dev/ptmx /dev/pts/ptmx
 else
   echo 'NSLU2_NET_DEVPTS_FAILED'
+  dmesg
+  while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: devpts failed'; done
 fi
 # Bringing eth0 up is what makes the ixp4xx driver load NPE-B.
 if ifconfig eth0 0.0.0.0 up; then
@@ -164,12 +167,25 @@ telnetd -F -b "$active_ip" -p 2323 -l /sbin/ram-login &
 telnet_pid=$!
 sleep 2
 if kill -0 "$telnet_pid" 2>/dev/null; then
+  listener_state=listening
   echo "NSLU2_NET_LISTENING: $active_ip:2323"
 else
+  listener_state=dead
   echo 'NSLU2_NET_TELNET_FAILED'
   dmesg
 fi
-while :; do sleep 30; echo "NSLU2_NET_HEARTBEAT: $active_ip"; done
+# The first hardware trial lost the one-shot userspace lines but retained later
+# heartbeats. Repeat all data needed to recover the gated network session on
+# output-only serial. The random token is still never sent over the network.
+while :; do
+  sleep 30
+  if kill -0 "$telnet_pid" 2>/dev/null; then
+    listener_state=listening
+  else
+    listener_state=dead
+  fi
+  echo "NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token"
+done
 EOF
 chmod 0755 "$stage/sbin/init"
 sh -n "$stage/sbin/init"
@@ -213,7 +229,12 @@ printf 'NSLU2 RAM-only network diagnostic\n' > "$stage/etc/issue.net"
 sudo mknod -m 600 "$stage/dev/console" c 5 1
 sudo mknod -m 666 "$stage/dev/null" c 1 3
 sudo mknod -m 600 "$stage/dev/ttyS0" c 4 64
-sudo mknod -m 666 "$stage/dev/ptmx" c 5 2
+# Modern Unix98 PTYs resolve /dev/ptmx through the mounted devpts instance.
+# A static 5:2 node reached the listener on hardware but telnetd then reported
+# "can't find free pty".
+ln -s pts/ptmx "$stage/dev/ptmx"
+test -L "$stage/dev/ptmx"
+test "$(readlink "$stage/dev/ptmx")" = pts/ptmx
 archive="$repo_root/out/mini-os/openwrt-2025/rootfs.tar.gz"
 archive_sha=f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97
 printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c -
@@ -231,6 +252,23 @@ cp "$src/.config" "$out/busybox.config"
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   -czf "$out/mini-rootfs.tar.gz" -C "$stage" .
 
+# QEMU user mode validates the ARM big-endian binary and login script, but its
+# multi-process PTY path crashes after Telnet negotiation. Build the same
+# BusyBox source/config natively so CI can exercise the complete PTY-backed
+# Telnet session against the exact rootfs layout and scripts.
+native_src="$work/busybox-native"
+mkdir -p "$native_src"
+tar -xf "$work/$busybox_file" -C "$native_src" --strip-components=1
+cp "$src/.config" "$native_src/.config"
+(
+  cd "$native_src"
+  make oldconfig < <(yes '' 2>/dev/null)
+  grep -Fxq 'CONFIG_FEATURE_DEVPTS=y' .config
+  make -j2 busybox
+)
+cp "$native_src/busybox" "$out/busybox-native-pty-test"
+file "$out/busybox-native-pty-test" | grep -Eq 'x86-64|x86_64'
+
 {
   printf 'Toolchain: %s\n' "$toolchain_url"
   printf 'Toolchain SHA-256: %s\n' "$toolchain_sha"
@@ -244,8 +282,8 @@ tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   printf 'Machine: '
   "$compiler" -dumpmachine
   file "$out/busybox"
-  stat -c '%n %s bytes' "$out/busybox" "$out/mini-rootfs.tar.gz"
-  (cd "$out" && sha256sum busybox busybox.config mini-rootfs.tar.gz)
+  stat -c '%n %s bytes' "$out/busybox" "$out/busybox-native-pty-test" "$out/mini-rootfs.tar.gz"
+  (cd "$out" && sha256sum busybox busybox-native-pty-test busybox.config mini-rootfs.tar.gz)
 } > "$out/manifest.txt"
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
