@@ -92,6 +92,8 @@ partition explicitly and perform this read-only preflight on the build host
 (substitute its real partition for `/dev/sdX1`):
 
 ```sh
+(
+set -e
 root_part=/dev/sdX1
 test "$(lsblk -nro FSTYPE "$root_part")" = ext4
 test -z "$(lsblk -nro MOUNTPOINTS "$root_part" | tr -d '[:space:]')"
@@ -108,6 +110,7 @@ else
 fi
 sudo umount /mnt/nslu2-6.18-preflight
 trap - EXIT
+)
 ```
 
 A failed preflight is a stop condition. Do not substitute the preserved old
