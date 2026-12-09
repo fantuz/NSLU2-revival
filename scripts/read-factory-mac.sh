@@ -33,7 +33,7 @@ esac
 # and count=6 is the complete factory Ethernet-address field.
 factory_hex="$(
   dd if="$nvmem_root/$redboot_mtd/nvmem" \
-    bs=1 skip=$((0x3ffb0)) count=6 2>/dev/null |
+    bs=1 skip=262064 count=6 2>/dev/null |
   hexdump -v -e '1/1 "%02x"'
 )"
 
@@ -51,9 +51,9 @@ case "$factory_hex" in
 esac
 
 first_octet=${factory_hex%??????????}
-case $((0x$first_octet & 1)) in
-  0) ;;
+case "$first_octet" in
+  ?[02468ace]) ;;
   *) factory_mac_read_fatal 'factory field was multicast, not unicast' ;;
 esac
 
-printf '%s\n' "$factory_hex" | sed 's/../&:/g;s/:$//'
+echo "$factory_hex" | sed 's/../&:/g;s/:$//'
