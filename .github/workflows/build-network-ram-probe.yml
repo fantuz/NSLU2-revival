@@ -1,3 +1,4 @@
+# Reconciled with the merged GPIO power profile; this job remains RAM/network-only.
 name: Build NSLU2 DHCP RAM network probe
 
 on:
@@ -44,10 +45,21 @@ jobs:
           for flag in '-i' '-s' '-n' '-q' '-t' '-T'; do
             grep -Fq -- "$flag" out/network-rootfs/udhcpc-help.txt
           done
-      - name: Exercise RAM login prompt and token check under QEMU
+      - name: Exercise token gate and PTY-backed Telnet
         run: |
           testroot="$(mktemp -d)"
-          trap 'sudo rm -rf "$testroot"' EXIT
+          telnet_pid=
+          cleanup() {
+            if [ -n "$telnet_pid" ]; then
+              sudo kill "$telnet_pid" 2>/dev/null || :
+              wait "$telnet_pid" 2>/dev/null || :
+            fi
+            if mountpoint -q "$testroot/dev/pts"; then
+              sudo umount "$testroot/dev/pts"
+            fi
+            sudo rm -rf "$testroot"
+          }
+          trap cleanup EXIT
           sudo tar --numeric-owner -xzf out/network-rootfs/mini-rootfs.tar.gz -C "$testroot"
           sudo install -m 0755 /usr/bin/qemu-armeb-static "$testroot/usr/bin/qemu-armeb-static"
           printf 'test-token-1234\n' | sudo tee "$testroot/tmp/nslu2-token" >/dev/null
@@ -58,6 +70,64 @@ jobs:
           printf 'test-token-1234\nexit\n' | timeout 10s sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh /sbin/ram-login > out/network-rootfs/login-accepted.txt 2>&1 || :
           grep -Fq 'NSLU2 RAM diagnostic token (paste, then press Enter):' out/network-rootfs/login-accepted.txt
           grep -Fq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/login-accepted.txt
+
+          test -L "$testroot/dev/ptmx"
+          test "$(readlink "$testroot/dev/ptmx")" = pts/ptmx
+          sudo mount -t devpts -o gid=5,mode=620,ptmxmode=0666 devpts "$testroot/dev/pts"
+          test -c "$testroot/dev/pts/ptmx"
+          stat -c '%n %F mode=%a gid=%g' "$testroot/dev/ptmx" "$testroot/dev/pts/ptmx" > out/network-rootfs/pty-layout.txt
+          # QEMU user mode validates the big-endian binary and scripts above, but
+          # telnetd's fork/exec PTY path is unstable under qemu-user. Replace only
+          # the testroot BusyBox with the same source/config built for the runner,
+          # then exercise the complete PTY-backed network session natively.
+          sudo install -m 0755 out/network-rootfs/busybox-native-pty-test "$testroot/bin/busybox"
+          sudo chroot "$testroot" /usr/sbin/telnetd \
+            -F -b 127.0.0.1 -p 23230 -l /sbin/ram-login \
+            > out/network-rootfs/pty-telnetd.log 2>&1 &
+          telnet_pid=$!
+          python3 - <<'PY'
+          import socket
+          import time
+
+          deadline = time.monotonic() + 15
+          connection = None
+          while time.monotonic() < deadline:
+              try:
+                  connection = socket.create_connection(("127.0.0.1", 23230), timeout=1)
+                  break
+              except OSError:
+                  time.sleep(0.2)
+          if connection is None:
+              raise SystemExit("PTY-backed telnetd did not accept a connection")
+
+          connection.settimeout(2)
+          transcript = bytearray()
+
+          def receive_until(marker, timeout=10):
+              end = time.monotonic() + timeout
+              while marker not in transcript and time.monotonic() < end:
+                  try:
+                      part = connection.recv(4096)
+                  except TimeoutError:
+                      continue
+                  if not part:
+                      break
+                  transcript.extend(part)
+              if marker not in transcript:
+                  raise SystemExit(f"missing Telnet marker {marker!r}: {bytes(transcript)!r}")
+
+          receive_until(b"NSLU2 RAM diagnostic token")
+          connection.sendall(b"test-token-1234\r\n")
+          receive_until(b"NSLU2_NET_LOGIN_ACCEPTED")
+          connection.sendall(b"echo NSLU2_NET_PTY_LOGIN_OK\r\nexit\r\n")
+          receive_until(b"NSLU2_NET_PTY_LOGIN_OK")
+          connection.close()
+          with open("out/network-rootfs/pty-telnet-session.bin", "wb") as output:
+              output.write(transcript)
+          PY
+          grep -aFq 'NSLU2_NET_LOGIN_ACCEPTED' out/network-rootfs/pty-telnet-session.bin
+          grep -aFq 'NSLU2_NET_PTY_LOGIN_OK' out/network-rootfs/pty-telnet-session.bin
+          ! grep -Fq "can't find free pty" out/network-rootfs/pty-telnetd.log
       - name: Build and validate RAM-only network probe
         run: |
           python3 scripts/make-network-ram-probe.py \
@@ -80,6 +150,7 @@ jobs:
           grep -Fq 'NSLU2_NET_STATIC_FALLBACK' out/network-probe/init.txt
           grep -Fq 'NSLU2_NET_TOKEN' out/network-probe/init.txt
           grep -Fq 'NSLU2_NET_LISTENING' out/network-probe/init.txt
+          grep -Fq 'NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token' out/network-probe/init.txt
           entry="$(tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
           test -n "$entry"
           tar -xOzf out/mini-os/openwrt-2025/rootfs.tar.gz "$entry" | cmp - out/network-probe/NPE-B

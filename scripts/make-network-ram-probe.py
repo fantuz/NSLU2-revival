@@ -87,10 +87,10 @@ def make_initramfs(archive_path):
     for path in ("lib/firmware/NPE-B", "etc/udhcpc.script", "sbin/ram-login"):
         if path not in entries or not stat.S_ISREG(entries[path][0]) or not entries[path][4]:
             raise ValueError(f"Network rootfs missing nonempty regular {path}")
-    if "dev/ptmx" not in entries or not stat.S_ISCHR(entries["dev/ptmx"][0]):
-        raise ValueError("Network rootfs missing /dev/ptmx")
-    if entries["dev/ptmx"][5:] != (5, 2):
-        raise ValueError("Wrong /dev/ptmx major/minor")
+    if "dev/ptmx" not in entries or not stat.S_ISLNK(entries["dev/ptmx"][0]):
+        raise ValueError("Network rootfs missing /dev/ptmx symlink")
+    if entries["dev/ptmx"][4] != b"pts/ptmx":
+        raise ValueError("Wrong /dev/ptmx symlink target")
     if "dev/pts" not in entries or not stat.S_ISDIR(entries["dev/pts"][0]):
         raise ValueError("Network rootfs missing /dev/pts")
     entries["init"] = entries["sbin/init"]
