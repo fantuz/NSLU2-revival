@@ -64,6 +64,7 @@ def main() -> None:
         "CONFIG_PACKAGE_kmod-button-hotplug=y",
         "# CONFIG_PACKAGE_kmod-gpio-button-hotplug is not set",
         "CONFIG_TARGET_BUTTON_CUSTOMIZATION=y",
+        "# CONFIG_TARGET_BUTTON_CUSTOMIZATION_FAILSAFE_DISABLED is not set",
         "CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y",
         "# CONFIG_TARGET_BUTTON_CUSTOMIZATION_POWER_DISABLED is not set",
     ):
