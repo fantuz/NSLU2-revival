@@ -1,0 +1,71 @@
+name: Validate NSLU2 graceful power profile
+
+on:
+  pull_request:
+    paths:
+      - "profiles/graceful-power/**"
+      - "scripts/check-nslu2-power-profile.py"
+      - ".github/workflows/validate-graceful-power.yml"
+  push:
+    branches:
+      - "feat/graceful-power-button"
+    paths:
+      - "profiles/graceful-power/**"
+      - "scripts/check-nslu2-power-profile.py"
+      - ".github/workflows/validate-graceful-power.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out revival repository
+        uses: actions/checkout@v4
+
+      - name: Check out pinned OpenWrt source
+        uses: actions/checkout@v4
+        with:
+          repository: openwrt/openwrt
+          ref: 8e9e284c88457c131d172d5bf57aa2b176affc64
+          path: .work/openwrt
+
+      - name: Check out upstream Linux 6.18 device tree
+        uses: actions/checkout@v4
+        with:
+          repository: torvalds/linux
+          ref: v6.18
+          path: .work/linux
+          fetch-depth: 1
+
+      - name: Validate GPIO power chain and safety policy
+        run: |
+          python3 scripts/check-nslu2-power-profile.py \
+            --openwrt .work/openwrt \
+            --linux .work/linux
+
+      - name: Resolve OpenWrt profile
+        run: |
+          {
+            echo 'CONFIG_TARGET_ixp4xx=y'
+            echo 'CONFIG_TARGET_ixp4xx_generic=y'
+            echo 'CONFIG_TARGET_ixp4xx_generic_DEVICE_linksys_nslu2=y'
+            cat profiles/graceful-power/openwrt.config
+          } > .work/openwrt/.config
+          make -C .work/openwrt defconfig
+          grep -Fx 'CONFIG_IMAGEOPT=y' .work/openwrt/.config
+          grep -Fx 'CONFIG_TARGET_BUTTON_CUSTOMIZATION=y' .work/openwrt/.config
+          grep -Fx '# CONFIG_TARGET_BUTTON_CUSTOMIZATION_FAILSAFE_DISABLED is not set' .work/openwrt/.config
+          grep -Fx 'CONFIG_PACKAGE_kmod-input-gpio-keys=y' .work/openwrt/.config
+          grep -Fx 'CONFIG_PACKAGE_kmod-button-hotplug=y' .work/openwrt/.config
+          grep -Fx 'CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y' .work/openwrt/.config
+          if grep -Fxq 'CONFIG_PACKAGE_kmod-gpio-button-hotplug=y' .work/openwrt/.config; then
+            echo 'conflicting gpio-button-hotplug driver selected' >&2
+            exit 1
+          fi
+          if grep -Fxq 'CONFIG_TARGET_BUTTON_CUSTOMIZATION_POWER_DISABLED=y' .work/openwrt/.config; then
+            echo 'power handler was disabled' >&2
+            exit 1
+          fi
