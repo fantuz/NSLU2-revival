@@ -68,6 +68,7 @@ jobs:
             > out/network-rootfs/factory-mac-valid.txt 2>&1
           grep -Fxq '00:14:bf:62:ce:c2' out/network-rootfs/factory-mac-valid.txt
 
+          sudo truncate -s 0 "$fake_nvmem"
           sudo truncate -s $((0x3ffb0 + 6)) "$fake_nvmem"
           if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
             'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
