@@ -271,6 +271,15 @@ class CatchRedBootTests(unittest.TestCase):
         console.assert_called_once_with(client, telnet, trace=None)
         self.assertEqual(client.fileno(), -1)
 
+    def test_main_passes_custom_tcp_connect_timeout(self) -> None:
+        with patch.object(redboot, "catch", return_value=None) as catch, \
+             patch.object(sys, "argv", ["catch-redboot.py", "--host", "127.0.0.1",
+                                       "--connect-timeout", "15"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(redboot.main(), 1)
+        catch.assert_called_once_with("127.0.0.1", 9000, 90.0, trace=None,
+                                      connect_timeout=15.0)
+
     def test_inventory_rejects_flash_erase(self) -> None:
         connection = RecordingConnection()
         output = io.StringIO()
@@ -284,4 +293,3 @@ class CatchRedBootTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
