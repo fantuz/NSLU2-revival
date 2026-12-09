@@ -126,6 +126,8 @@ if timeout -s KILL 20 udhcpc -i eth0 -s /etc/udhcpc.script -n -q -t 3 -T 3; then
 fi
 case "$active_ip" in
   '') 
+    echo 'NSLU2_NET_DHCP_NO_LEASE: kernel diagnostics follow'
+    dmesg
     active_ip=192.168.0.77
     if ifconfig eth0 "$active_ip" netmask 255.255.255.0 up; then
       echo 'NSLU2_NET_STATIC_FALLBACK: 192.168.0.77/24'
@@ -141,6 +143,11 @@ case "$active_ip" in
 esac
 ifconfig eth0
 cat /proc/net/dev
+echo 'NSLU2_NET_MAC:'
+cat /sys/class/net/eth0/address
+echo 'NSLU2_NET_CARRIER:'
+cat /sys/class/net/eth0/carrier
+echo 'NSLU2_NET_OPERSTATE:'
 cat /sys/class/net/eth0/operstate
 IFS= read -r token </proc/sys/kernel/random/uuid || token=
 case "$token" in
