@@ -75,7 +75,12 @@ jobs:
           sudo mount -t devpts -o gid=5,mode=620,ptmxmode=0666 devpts "$testroot/dev/pts"
           test -c "$testroot/dev/pts/ptmx"
           stat -c '%n %F mode=%a gid=%g' "$testroot/dev/ptmx" "$testroot/dev/pts/ptmx" > out/network-rootfs/pty-layout.txt
-          sudo chroot "$testroot" /usr/bin/qemu-armeb-static /usr/sbin/telnetd \
+          # QEMU user mode validates the big-endian binary and scripts above, but
+          # telnetd's fork/exec PTY path is unstable under qemu-user. Replace only
+          # the testroot BusyBox with the same source/config built for the runner,
+          # then exercise the complete PTY-backed network session natively.
+          sudo install -m 0755 out/network-rootfs/busybox-native-pty-test "$testroot/bin/busybox"
+          sudo chroot "$testroot" /usr/sbin/telnetd \
             -F -b 127.0.0.1 -p 23230 -l /sbin/ram-login \
             > out/network-rootfs/pty-telnetd.log 2>&1 &
           telnet_pid=$!
