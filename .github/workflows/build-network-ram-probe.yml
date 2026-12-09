@@ -62,7 +62,7 @@ jobs:
           sudo mkdir -p "$fake_mtd" "$(dirname "$fake_nvmem")"
           printf 'RedBoot\n' | sudo tee "$fake_mtd/name" >/dev/null
           sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
-          printf '\000\024\277\142\316\302' | sudo tee -a "$fake_nvmem" >/dev/null
+          printf '\x00\x14\xbf\x62\xce\xc2' | sudo tee -a "$fake_nvmem" >/dev/null
           sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
             'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
             > out/network-rootfs/factory-mac-valid.txt 2>&1
@@ -78,7 +78,7 @@ jobs:
           grep -Fq 'all-zero or all-ff' out/network-rootfs/factory-mac-zero.txt
 
           sudo truncate -s $((0x3ffb0)) "$fake_nvmem"
-          printf '\001\000\136\000\000\001' | sudo tee -a "$fake_nvmem" >/dev/null
+          printf '\x01\x00\x5e\x00\x00\x01' | sudo tee -a "$fake_nvmem" >/dev/null
           if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
             'NSLU2_MTD_CLASS_ROOT=/tmp/fake-sys/class/mtd NSLU2_NVMEM_ROOT=/tmp/fake-sys/bus/nvmem/devices /sbin/read-factory-mac' \
             > out/network-rootfs/factory-mac-multicast.txt 2>&1; then
