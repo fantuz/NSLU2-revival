@@ -20,24 +20,13 @@ import tempfile
 
 
 KERNEL_SHA256 = "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"
-ROOTFS_SHA256 = "2260e7f5d61054754a82287244b13a74b7d8200e21543c4a7836b901ce04ae48"
+ROOTFS_SHA256 = "bf8bb8d25d667270d044f11b9a507390bb4495dbd56b294b6e371376779e0908"
 KERNEL_SIZE = 3_141_155
 KERNEL_BASE = 0x01000000
 INITRAMFS_BASE = 0x01D00000
 REDBOOT_FREE_END = 0x01FF3000
 XZ_MAGIC = b"\xfd7zXZ\x00"
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
-
-MARKER_ID = "NSLU2_MARKER_ONLY_V1_20261209"
-MARKER_INIT = b"""#!/bin/sh
-export PATH=/bin:/sbin:/usr/bin:/usr/sbin
-exec </dev/null >/dev/console 2>&1
-echo NSLU2_MARKER_ONLY_V1_20261209: userspace reached
-while :; do
-    sleep 30
-    echo NSLU2_MARKER_ONLY_V1_20261209: alive
-done
-"""
 
 
 def digest(data):
@@ -62,7 +51,7 @@ def write_newc_entry(stream, inode, name, mode, uid, gid, mtime, data,
     pad4(stream)
 
 
-def make_initramfs(archive_path, marker_only=False):
+def make_initramfs(archive_path):
     entries = {}
     with tarfile.open(archive_path, "r:gz") as archive:
         for item in archive:
@@ -96,8 +85,6 @@ def make_initramfs(archive_path, marker_only=False):
         raise ValueError("The mini rootfs has no /dev/console device")
     if entries["dev/console"][5:] != (5, 1):
         raise ValueError("Wrong /dev/console major/minor")
-    if marker_only:
-        entries["sbin/init"] = (stat.S_IFREG | 0o755, 0, 0, 0, MARKER_INIT, 0, 0)
     entries["init"] = entries["sbin/init"]
 
     stream = io.BytesIO()
@@ -152,8 +139,6 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--mini-rootfs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--marker-only", action="store_true",
-                        help="emit a periodic serial marker with no interactive shell or input")
     args = parser.parse_args()
 
     raw = args.kernel.read_bytes()
@@ -161,9 +146,9 @@ def main():
     if len(raw) != KERNEL_SIZE or digest(raw) != KERNEL_SHA256:
         raise ValueError("Kernel does not match the published extracted 2025 image")
     if digest(rootfs) != ROOTFS_SHA256:
-        raise ValueError("Mini rootfs does not match the verified LED-probe artifact")
+        raise ValueError("Mini rootfs does not match the verified serial-v2 artifact")
 
-    cpio = make_initramfs(args.mini_rootfs, marker_only=args.marker_only)
+    cpio = make_initramfs(args.mini_rootfs)
     initramfs_end = INITRAMFS_BASE + len(cpio)
     if not (INITRAMFS_BASE >= KERNEL_BASE + 0x00400000 and
             initramfs_end < INITRAMFS_BASE + 0x00100000 and
@@ -179,8 +164,8 @@ def main():
         raise ValueError("Decompressed kernel plus 2 MiB guard overlaps zImage load")
 
     args.out.mkdir(parents=True, exist_ok=True)
-    cpio_path = args.out / ("nslu2-marker-initramfs.cpio" if args.marker_only else "mini-initramfs.cpio")
-    kernel_path = args.out / ("nslu2-marker-kernel.bin" if args.marker_only else "openwrt-ram-init-kernel.bin")
+    cpio_path = args.out / "nslu2-serial-v2-initramfs.cpio"
+    kernel_path = args.out / "nslu2-serial-v2-kernel.bin"
     cpio_path.write_bytes(cpio)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -202,8 +187,7 @@ def main():
 
     manifest = "\n".join([
         "RAM-only experimental NSLU2 initramfs probe; never flash these files.",
-        f"Mode: {'output-only marker' if args.marker_only else 'serial shell on request'}",
-        f"Marker: {MARKER_ID if args.marker_only else 'NSLU2_SERIAL_READY'}",
+        "Serial marker: NSLU2_SERIAL_READY_V2",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source mini rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
         f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
