@@ -48,8 +48,10 @@ jobs:
 
       - name: Install target shell for validation
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes busybox
+          if ! command -v busybox >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install --yes busybox-static
+          fi
 
       - name: Validate clean pinned source and immutable baseline
         run: |
