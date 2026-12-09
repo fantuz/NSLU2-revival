@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - .github/workflows/build-output-only-ram-probe.yml
-      - scripts/make-ram-probe.py
+      - scripts/make-marker-ram-probe.py
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
         run: bash scripts/prepare-mini-os.sh openwrt
       - name: Build output-only RAM probe
         run: |
-          python3 scripts/make-ram-probe.py \
+          python3 scripts/make-marker-ram-probe.py \
             --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
             --mini-rootfs out/mini-rootfs/mini-rootfs.tar.gz \
             --marker-only --out out/ram-marker
