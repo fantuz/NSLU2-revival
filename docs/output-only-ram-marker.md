@@ -4,6 +4,16 @@ This diagnostic probe has no interactive shell, serial read, or memory dump. Its
 
 The [CI run](https://github.com/fantuz/NSLU2-revival/actions/runs/48217510615) passed and published the [artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48217510615/artifacts/16242888672). CI checked the cpio's `init` text and computed the RedBoot checksums. **The new artifact has not yet been tried on hardware.** These are RAM-only boot files; do not flash them.
 
+## Identifying the image that ran
+
+A supplied Linux 6.12 serial excerpt prints `NSLU2 mini rootfs reached userspace; LED probe attempted`, then `/proc/meminfo` and `NSLU2#`. That exact banner belongs to the **first LED probe**, whose `/init` started an interactive shell unconditionally. It is absent from the later gated-shell and output-only variants. The excerpt identifies the cpio that ran, but the saved RedBoot load/checksum lines are needed to learn why that cpio was selected.
+
+| Variant | First userspace marker | RedBoot cpio `cksum` | RedBoot kernel `cksum` |
+| --- | --- | --- | --- |
+| First LED probe | `NSLU2 mini rootfs reached userspace; LED probe attempted` | `389757106 186312` | `3039644732 3141223` |
+| Gated serial shell | `NSLU2_SERIAL_READY` | `3017747530 187688` | `2779903045 3141223` |
+| This output-only marker | `NSLU2_MARKER_ONLY_V1_20261209` | `3738489656 185136` | `3392665927 3141223` |
+
 ## Files and checksums
 
 | File | RAM load and size | SHA-256 | POSIX `cksum` |
