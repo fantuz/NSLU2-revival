@@ -164,6 +164,24 @@ jobs:
             exit 1
           fi
           grep -Fxq 'NSLU2_NET_CRNG_FATAL: entropy_avail was missing or non-numeric' out/network-rootfs/crng-invalid.txt
+
+          sudo truncate -s 0 "$entropy_file"
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-empty.txt 2>&1; then
+            echo 'empty entropy source was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fxq 'NSLU2_NET_CRNG_FATAL: entropy_avail was missing or non-numeric' out/network-rootfs/crng-empty.txt
+
+          sudo rm -f "$entropy_file"
+          if sudo chroot "$testroot" /usr/bin/qemu-armeb-static /bin/sh -c \
+            'NSLU2_ENTROPY_AVAIL=/tmp/fake-entropy NSLU2_CRNG_WAIT_SECONDS=1 /sbin/wait-crng' \
+            > out/network-rootfs/crng-missing.txt 2>&1; then
+            echo 'missing entropy source was unexpectedly accepted' >&2
+            exit 1
+          fi
+          grep -Fxq 'NSLU2_NET_CRNG_FATAL: entropy_avail was missing or non-numeric' out/network-rootfs/crng-missing.txt
       - name: Exercise token gate and PTY-backed Telnet
         run: |
           testroot="$(mktemp -d)"
