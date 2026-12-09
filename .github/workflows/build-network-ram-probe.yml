@@ -1,3 +1,4 @@
+# Reconciled with the merged GPIO power profile; this job remains RAM/network-only.
 name: Build NSLU2 DHCP RAM network probe
 
 on:
