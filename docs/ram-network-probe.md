@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The serial-v2 RAM image reached `NSLU2_SERIAL_READY_V2`, but the PuTTY capture then showed blank received lines and no usable input. A serial shell has **not** been established. This separate probe uses the same published Linux 6.12.33 kernel with a new RAM-only BusyBox root filesystem. It attempts DHCP, falls back to a static address, and starts a short-lived diagnostic Telnet shell. The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541) passed; a board trial is still required before calling the network path working.
+**Status (2026-12-09):** The serial-v2 RAM image reached `NSLU2_SERIAL_READY_V2`, but the PuTTY capture then showed blank received lines and no usable input. A serial shell has **not** been established. This separate probe uses the same published Linux 6.12.33 kernel with a new RAM-only BusyBox root filesystem. It attempts DHCP, falls back to a static address, and starts a short-lived diagnostic Telnet shell. The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966) passed; a board trial is still required before calling the network path working.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -14,29 +14,29 @@ The root filesystem also carries `/dev/ptmx` (character device 5:2) and `/dev/pt
 
 RedBoot still uses `192.168.0.1`; the Linux TFTP host remains `192.168.0.2`. After `exec 0x01000000`, this image first tries DHCP on `eth0` for at most 20 seconds. On a home network with DHCP, expect a lease in `192.168.2.0/24`. The serial output shows `NSLU2_NET_DHCP_BOUND` and `NSLU2_NET_DHCP_OK` with the exact IP. The one-shot diagnostic client exits after acquiring its lease and does not renew it.
 
-If no DHCP lease arrives, the image assigns `192.168.0.77/24`. The Linux host at `192.168.0.2` can then reach it. The serial output shows `NSLU2_NET_STATIC_FALLBACK`. There is no default gateway in fallback mode.
+If no DHCP lease arrives, the image assigns `192.168.0.77/24`. The Linux host at `192.168.0.2` can then reach it. The serial output shows `NSLU2_NET_STATIC_FALLBACK` and a kernel diagnostic excerpt. There is no default gateway in fallback mode.
 
 Telnet listens on the selected IP, port `2323`. A fresh token generated from the kernel random UUID source is printed as `NSLU2_NET_TOKEN` on **serial output** and saved in RAM for the login script. Enter that token at the Telnet prompt. Keep the PuTTY log because the token may scroll off screen. Telnet sends the token and commands in clear text; run this only on a trusted local network, and power off the RAM probe after the trial.
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its [successful artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541/artifacts/16245969137) is named `nslu2-dhcp-network-ram-probe`. Run 48224060597 failed before image packing; its partial artifact is not bootable.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets and the login prompt/token flow with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its [successful artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966/artifacts/16247816986) is named `nslu2-dhcp-network-ram-probe`. Run 48224060597 failed before image packing, and run 48224277541 had an unusable login prompt. Use only the corrected artifact above.
 
 | RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
 | --- | --- | --- | --- | --- |
-| `nslu2-network-initramfs.cpio` | `0x01d00000` | 260,588 bytes (`0x0003f9ec`) | `c72d3b0dc97a2cd4479ff55c3e5e5f4238bcbda1b2ce998426f1ba52bff00fdc` | `616222163 260588` |
-| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `ae790e793038b30bfd6a2b72333d01ffbb3631ebb628c2935dbd17e8f8a883c0` | `2270427821 3141223` |
+| `nslu2-network-initramfs.cpio` | `0x01d00000` | 261,068 bytes (`0x0003fbcc`) | `1d5eddd39779e5e16694a01eda5ee12a09b335733923ea4496dc62defb2b34e0` | `3481271075 261068` |
+| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `b81433100c801c16eeadd20cdb866ef766bcedea8f2a1832fb11f7bd0067d3a7` | `2765161845 3141223` |
 
 From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download 48224277541 -R fantuz/NSLU2-revival \
+gh run download 48225503966 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
-printf '%s  %s\n' c72d3b0dc97a2cd4479ff55c3e5e5f4238bcbda1b2ce998426f1ba52bff00fdc nslu2-network-initramfs.cpio | sha256sum -c -
-printf '%s  %s\n' ae790e793038b30bfd6a2b72333d01ffbb3631ebb628c2935dbd17e8f8a883c0 nslu2-network-kernel.bin | sha256sum -c -
+printf '%s  %s\n' 1d5eddd39779e5e16694a01eda5ee12a09b335733923ea4496dc62defb2b34e0 nslu2-network-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' b81433100c801c16eeadd20cdb866ef766bcedea8f2a1832fb11f7bd0067d3a7 nslu2-network-kernel.bin | sha256sum -c -
 cat posix-cksum.txt
 cat manifest.txt
 ```
@@ -56,7 +56,7 @@ Start the working Ethernet RedBoot catch helper on the Linux host before powerin
 
 ```text
 load -r -b 0x01d00000 -h 192.168.0.2 nslu2-network-initramfs.cpio
-cksum -b 0x01d00000 -l 0x0003f9ec
+cksum -b 0x01d00000 -l 0x0003fbcc
 load -r -b 0x01000000 -h 192.168.0.2 nslu2-network-kernel.bin
 cksum -b 0x01000000 -l 0x002fee67
 exec 0x01000000
@@ -73,7 +73,7 @@ NSLU2_NET_TOKEN: ...
 NSLU2_NET_LISTENING: ...:2323
 ```
 
-`NSLU2_NET_HEARTBEAT` repeats about every 30 seconds while PID 1 remains alive. If `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success.
+The console also labels the eth0 MAC address, carrier, and operstate. `NSLU2_NET_HEARTBEAT` repeats about every 30 seconds while PID 1 remains alive. If `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success.
 
 On a host that can reach the serial-reported Linux IP:
 
@@ -83,7 +83,7 @@ nc -vz -w 3 LINUX_IP 2323
 telnet LINUX_IP 2323
 ```
 
-Enter the serial-reported token. At `NSLU2-net#`, try `uname -a`, `ifconfig eth0`, and `cat /proc/meminfo`. This is a disposable root shell in RAM. `exit` closes only that Telnet session. To end the experiment, power off the NSLU2; there is no USB filesystem mounted and no flash write from this procedure.
+Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPTED` before opening the shell. At `NSLU2-net#`, try `uname -a`, `ifconfig eth0`, and `cat /proc/meminfo`. This is a disposable root shell in RAM. `exit` closes only that Telnet session. To end the experiment, power off the NSLU2; there is no USB filesystem mounted and no flash write from this procedure.
 
 ## Limits
 
