@@ -19,6 +19,7 @@ This is the project status as of **2026-12-09**. It distinguishes physical NSLU2
 | APEX second-stage loader and small ARMv5 big-endian probes | [Offline build record](../tests/offline-build-2026-12-08.md) | Compiled, not booted on this NSLU2. |
 | Published OpenWrt and NetBSD candidates | [Sources](sources.md), [offline record](../tests/offline-build-2026-12-08.md) | OpenWrt Linux 6.12.33 was subsequently RAM-booted; NetBSD has not been booted here. |
 | Spare-key OpenWrt ext4 root filesystem | [USB preparation record](../tests/usb-rootfs-prep-2026-12-08.md) | Archive verified and extracted on the Linux host; no successful NSLU2 USB-root mount is recorded. The original Debian media remains set aside. |
+| Output-only RAM marker fallback | [CI run 48226900756](https://github.com/fantuz/NSLU2-revival/actions/runs/48226900756), [playbook](output-only-ram-marker.md) | Its distinct builder and artifact are integrated into `main`. It prints a unique marker and heartbeat without serial input. **No hardware trial is recorded.** |
 | Corrected DHCP-first RAM network probe | [CI run 48225503966](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966), [build record](../tests/ram-network-build-2026-12-09.md), [playbook](ram-network-probe.md) | CI checked architecture, NPE-B firmware, initramfs layout, RAM bounds, and the token login under QEMU. **Ethernet, DHCP, Telnet, and a network shell are not yet verified on the board.** Use artifact `16247816986`; the earlier run `48224277541` is superseded. |
 
 ## Open questions and next evidence
@@ -31,6 +32,6 @@ This is the project status as of **2026-12-09**. It distinguishes physical NSLU2
 
 ## Repository integration checkpoint
 
-PRs [#1](https://github.com/fantuz/NSLU2-revival/pull/1), [#6](https://github.com/fantuz/NSLU2-revival/pull/6), [#7](https://github.com/fantuz/NSLU2-revival/pull/7), and [#9](https://github.com/fantuz/NSLU2-revival/pull/9) were merged into `main` in dependency order on 2026-12-09. Their intended head commits were checked as ancestors of `main`. The [output-only marker PR #8](https://github.com/fantuz/NSLU2-revival/pull/8) has a conflict with newer serial-probe changes and is being integrated separately; its unique workflow and playbook must not be dropped.
+PRs [#1](https://github.com/fantuz/NSLU2-revival/pull/1), [#6](https://github.com/fantuz/NSLU2-revival/pull/6), [#7](https://github.com/fantuz/NSLU2-revival/pull/7), [#8](https://github.com/fantuz/NSLU2-revival/pull/8), and [#9](https://github.com/fantuz/NSLU2-revival/pull/9) were merged into `main` on 2026-12-09. The stacked path #1 → #7 → #9 was merged in dependency order. PR #8's older builder conflicted with serial V2; its marker builder was isolated as `scripts/make-marker-ram-probe.py`, preserving the V2 builder and its own reproducible output-only artifact. Compare the PR head ancestry and unique files after each merge as described in the [roadmap](roadmap.md).
 
 No project procedure has written an experimental image to the NSLU2 flash. A successful CI build is never marked as a successful hardware boot in this ledger.
