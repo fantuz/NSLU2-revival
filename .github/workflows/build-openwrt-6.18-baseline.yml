@@ -58,6 +58,28 @@ jobs:
             "${RUNNER_TEMP}/stale-output-check.log"
           test -f "${RUNNER_TEMP}/stale-output/unexpected-factory.bin"
 
+      - name: Test compiler metadata parser
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          from pathlib import Path
+          import tempfile
+
+          script = Path("scripts/package-openwrt-kernel.py")
+          spec = importlib.util.spec_from_file_location("package_openwrt_kernel", script)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          with tempfile.TemporaryDirectory() as directory:
+              header = Path(directory) / "compile.h"
+              header.write_text(
+                  '#define UTS_MACHINE\t\t"arm"\n'
+                  '#define LINUX_COMPILER\t\t"armeb-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 15.3.0), GNU ld 2.46.1"\n',
+                  encoding="utf-8",
+              )
+              compiler = module.compiler_from_header(header)
+              assert "GCC 15.3.0" in compiler, compiler
+          PY
+
       - name: Build and validate the pinned baseline
         env:
           JOBS: "2"
