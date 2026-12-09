@@ -45,11 +45,15 @@ JOBS=2 scripts/build-openwrt-6.18-baseline.sh \
 
 The script fetches exactly the commit in `source.lock`. If the work directory
 already exists, it must already be that revision and have no tracked changes;
-the script will not reset or replace it.
+the script will not reset or replace it. The output path must be absent or an
+empty real directory; a non-empty path or symlink is rejected so a retry cannot
+mix stale files (especially a factory image) into the published artifact.
 
 Before packaging, the build fails unless all of these remain true:
 
 - OpenWrt resolves exactly to `ixp4xx/generic/linksys_nslu2` and Linux 6.18.66;
+- the generated kernel release is exactly 6.18.66 and `LINUX_COMPILER` reports
+  the pinned GCC 15.3.0;
 - big-endian IXP4xx, appended DTB, serial console, PCI, NPE Ethernet, Realtek
   PHY, SCSI, ext4, and USB storage/host support are built in;
 - known future removal candidates and performance optimization remain enabled,
@@ -61,12 +65,20 @@ Before packaging, the build fails unless all of these remain true:
 - the measured decompressed ARM Image at `0x00008000`, plus a 2 MiB guard,
   stays strictly below the compressed kernel load address.
 
+CI also compares the final directory with an exact file allowlist and rejects
+symlinks or extra directories before upload. A factory/flash image therefore
+cannot enter the named baseline artifact unnoticed.
+
 ## First hardware trial
 
 Use Unit A first. Keep the original Debian key aside. Attach the serial adapter
-at 115200 8N1 with flow control **None**, and use only an expendable USB key
-whose root filesystem is on `/dev/sda1`. With no suitable key, `rootwait` will
-wait indefinitely after USB discovery; that is not evidence of a kernel crash.
+at 115200 8N1 with flow control **None**. Begin receive-only (NSLU2 TX to
+adapter RX plus ground; adapter TX disconnected), because driving the board RX
+previously interfered with boot/catch and created input floods. Add adapter TX
+only after the receive-only boot is captured and the wiring is known stable.
+Use only an expendable USB key whose root filesystem is on `/dev/sda1`. With no
+suitable key, `rootwait` will wait indefinitely after USB discovery; that is not
+evidence of a kernel crash.
 
 1. Download the CI artifact and verify it in its directory:
 

@@ -2,6 +2,7 @@
 # Reproduce the pinned, untrimmed OpenWrt 6.18.66 NSLU2 kernel baseline.
 # The only boot artifact emitted is a raw RAM/TFTP candidate. Never flash it.
 set -euo pipefail
+umask 022
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock_file="$repo_root/kernel/openwrt-6.18.66/source.lock"
@@ -9,6 +10,18 @@ seed_file="$repo_root/kernel/openwrt-6.18.66/openwrt.seed.config"
 work_dir="${1:-$repo_root/.work/openwrt-6.18.66}"
 out_dir="${2:-$repo_root/out/openwrt-6.18-baseline}"
 jobs="${JOBS:-2}"
+
+if [[ -L "$out_dir" ]]; then
+    echo "Output path must not be a symbolic link: $out_dir" >&2
+    exit 2
+fi
+if [[ -e "$out_dir" ]]; then
+    [[ -d "$out_dir" ]] || { echo "Output path is not a directory: $out_dir" >&2; exit 2; }
+    if find "$out_dir" -mindepth 1 -print -quit | grep -q .; then
+        echo "Output directory is not empty; refusing to mix stale artifacts: $out_dir" >&2
+        exit 2
+    fi
+fi
 
 for command in git make python3 sha256sum fdtget cksum; do
     command -v "$command" >/dev/null || {
@@ -57,16 +70,34 @@ else
     exit 2
 fi
 
-[[ "$(git -C "$work_dir" rev-parse HEAD)" == "$OPENWRT_COMMIT" ]]
-grep -Fqx "KERNEL_PATCHVER:=$OPENWRT_KERNEL_PATCHVER" "$work_dir/target/linux/ixp4xx/Makefile"
 kernel_release_suffix="${OPENWRT_KERNEL_VERSION#"$OPENWRT_KERNEL_PATCHVER"}"
-grep -Fqx "LINUX_VERSION-$OPENWRT_KERNEL_PATCHVER = $kernel_release_suffix" \
-    "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER"
-grep -Fqx "LINUX_KERNEL_HASH-$OPENWRT_KERNEL_VERSION = $OPENWRT_KERNEL_SHA256" \
-    "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER"
-grep -Fq "default \"$OPENWRT_GCC_VERSION\"" "$work_dir/toolchain/gcc/Config.version"
-grep -Fq 'define Device/linksys_nslu2' "$work_dir/target/linux/ixp4xx/image/Makefile"
-grep -Fq 'KERNEL := kernel-bin | append-dtb' "$work_dir/target/linux/ixp4xx/image/Makefile"
+[[ "$(git -C "$work_dir" rev-parse HEAD)" == "$OPENWRT_COMMIT" ]]
+require_source_line() {
+    local expected="$1" path="$2" label="$3"
+    grep -Fqx "$expected" "$path" || {
+        echo "Pinned-source assertion failed ($label): expected exact line: $expected" >&2
+        exit 3
+    }
+}
+require_source_text() {
+    local expected="$1" path="$2" label="$3"
+    grep -Fq "$expected" "$path" || {
+        echo "Pinned-source assertion failed ($label): expected text: $expected" >&2
+        exit 3
+    }
+}
+require_source_line "KERNEL_PATCHVER:=$OPENWRT_KERNEL_PATCHVER" \
+    "$work_dir/target/linux/ixp4xx/Makefile" "ixp4xx kernel series"
+require_source_line "LINUX_VERSION-$OPENWRT_KERNEL_PATCHVER = $kernel_release_suffix" \
+    "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER" "kernel version"
+require_source_line "LINUX_KERNEL_HASH-$OPENWRT_KERNEL_VERSION = $OPENWRT_KERNEL_SHA256" \
+    "$work_dir/target/linux/generic/kernel-$OPENWRT_KERNEL_PATCHVER" "kernel tarball SHA-256"
+require_source_text "default \"$OPENWRT_GCC_VERSION\"" \
+    "$work_dir/toolchain/gcc/Config.version" "default GCC version"
+require_source_text 'define Device/linksys_nslu2' \
+    "$work_dir/target/linux/ixp4xx/image/Makefile" "NSLU2 profile"
+require_source_text 'KERNEL := kernel-bin | append-dtb' \
+    "$work_dir/target/linux/ixp4xx/image/Makefile" "appended-DTB pipeline"
 
 cp "$seed_file" "$work_dir/.config"
 make -C "$work_dir" defconfig
@@ -100,9 +131,14 @@ zimage="$kernel_dir/arch/arm/boot/zImage"
 dtb="$kernel_dir/arch/arm/boot/dts/intel/ixp/intel-ixp42x-linksys-nslu2.dtb"
 kernel_config="$kernel_dir/.config"
 compiler_header="$kernel_dir/include/generated/compile.h"
-for path in "$zimage" "$dtb" "$kernel_config" "$compiler_header"; do
+kernel_release_file="$kernel_dir/include/config/kernel.release"
+for path in "$zimage" "$dtb" "$kernel_config" "$compiler_header" "$kernel_release_file"; do
     [[ -s "$path" ]] || { echo "Missing build output: $path" >&2; exit 4; }
 done
+[[ "$(cat "$kernel_release_file")" == "$OPENWRT_KERNEL_VERSION" ]] || {
+    echo "Built kernel release differs from pinned $OPENWRT_KERNEL_VERSION" >&2
+    exit 4
+}
 
 mkdir -p "$out_dir/config"
 cp "$lock_file" "$out_dir/source.lock"
@@ -119,9 +155,11 @@ python3 "$repo_root/scripts/package-openwrt-kernel.py" \
     --dtb "$dtb" \
     --kernel-config "$kernel_config" \
     --compiler-header "$compiler_header" \
+    --kernel-release "$kernel_release_file" \
     --source-lock "$lock_file" \
     --out-dir "$out_dir" \
     --kernel-version "$OPENWRT_KERNEL_VERSION" \
+    --gcc-version "$OPENWRT_GCC_VERSION" \
     --openwrt-commit "$OPENWRT_COMMIT"
 
 (cd "$out_dir" && sha256sum -c sha256.txt)

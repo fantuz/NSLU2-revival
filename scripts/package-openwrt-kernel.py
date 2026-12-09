@@ -131,9 +131,11 @@ def main() -> None:
     parser.add_argument("--dtb", type=Path, required=True)
     parser.add_argument("--kernel-config", type=Path, required=True)
     parser.add_argument("--compiler-header", type=Path, required=True)
+    parser.add_argument("--kernel-release", type=Path, required=True)
     parser.add_argument("--source-lock", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--kernel-version", required=True)
+    parser.add_argument("--gcc-version", required=True)
     parser.add_argument("--openwrt-commit", required=True)
     args = parser.parse_args()
 
@@ -185,6 +187,17 @@ def main() -> None:
     if checksum_size != raw_size:
         raise AssertionError("POSIX checksum length mismatch")
 
+    compiler = compiler_from_header(args.compiler_header)
+    built_release = args.kernel_release.read_text(encoding="utf-8").strip()
+    if args.gcc_version not in compiler:
+        raise ValueError(
+            f"Built compiler does not contain pinned GCC {args.gcc_version}: {compiler}"
+        )
+    if built_release != args.kernel_version:
+        raise ValueError(
+            f"Built kernel release {built_release!r} != pinned {args.kernel_version!r}"
+        )
+
     manifest = {
         "schema": 1,
         "warning": "RAM/TFTP candidate only; never flash this raw image",
@@ -193,7 +206,8 @@ def main() -> None:
             "openwrt_commit": args.openwrt_commit,
             "kernel_version": args.kernel_version,
             "source_lock_sha256": sha256(args.source_lock.read_bytes()),
-            "compiler": compiler_from_header(args.compiler_header),
+            "compiler": compiler,
+            "built_kernel_release": built_release,
         },
         "target": {
             "openwrt_target": "ixp4xx",

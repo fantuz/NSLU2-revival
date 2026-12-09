@@ -44,6 +44,20 @@ jobs:
             python3-pyelftools python3-setuptools rsync swig unzip wget \
             xz-utils zlib1g-dev file device-tree-compiler
 
+      - name: Prove stale-output refusal
+        run: |
+          mkdir -p "${RUNNER_TEMP}/stale-output"
+          touch "${RUNNER_TEMP}/stale-output/unexpected-factory.bin"
+          if scripts/build-openwrt-6.18-baseline.sh \
+              "${RUNNER_TEMP}/unused-work" "${RUNNER_TEMP}/stale-output" \
+              >"${RUNNER_TEMP}/stale-output-check.log" 2>&1; then
+            echo "Build driver accepted a non-empty output directory" >&2
+            exit 1
+          fi
+          grep -Fq "refusing to mix stale artifacts" \
+            "${RUNNER_TEMP}/stale-output-check.log"
+          test -f "${RUNNER_TEMP}/stale-output/unexpected-factory.bin"
+
       - name: Build and validate the pinned baseline
         env:
           JOBS: "2"
@@ -57,6 +71,27 @@ jobs:
           cat out/openwrt-6.18-baseline/manifest.json
           cat out/openwrt-6.18-baseline/sha256.txt
           cat out/openwrt-6.18-baseline/posix-cksum.txt
+
+      - name: Enforce artifact allowlist
+        run: |
+          printf '%s\n' \
+            config/kernel.effective.config \
+            config/openwrt.diffconfig \
+            config/openwrt.effective.config \
+            config/openwrt.ixp4xx.config-6.18 \
+            config/openwrt.seed.config \
+            manifest.json \
+            nslu2-openwrt-6.18.66-raw-kernel.bin \
+            openwrt-source-commit.txt \
+            posix-cksum.txt \
+            sha256.txt \
+            source.lock | LC_ALL=C sort > "${RUNNER_TEMP}/expected-artifacts.txt"
+          find out/openwrt-6.18-baseline -type f -printf '%P\n' \
+            | LC_ALL=C sort > "${RUNNER_TEMP}/actual-artifacts.txt"
+          diff -u "${RUNNER_TEMP}/expected-artifacts.txt" \
+            "${RUNNER_TEMP}/actual-artifacts.txt"
+          test -z "$(find out/openwrt-6.18-baseline -type l -print -quit)"
+          test "$(find out/openwrt-6.18-baseline -type d | wc -l)" -eq 2
 
       - name: Upload validated RAM/TFTP candidate
         uses: actions/upload-artifact@v4
