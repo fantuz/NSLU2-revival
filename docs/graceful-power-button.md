@@ -30,9 +30,16 @@ cat kernel/openwrt-6.18.66/openwrt.seed.config \
 make -C /path/to/openwrt defconfig
 ```
 
+`CONFIG_IMAGEOPT=y` is required because OpenWrt exposes the target-button
+customization symbols through its image-configuration menu. Without that
+parent option, `make defconfig` correctly discards the requested reset-handler
+setting.
+
 The resolved image must contain:
 
 ```text
+CONFIG_IMAGEOPT=y
+CONFIG_TARGET_BUTTON_CUSTOMIZATION=y
 CONFIG_PACKAGE_kmod-input-gpio-keys=y
 CONFIG_PACKAGE_kmod-button-hotplug=y
 CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y
