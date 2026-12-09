@@ -22,6 +22,7 @@ This is the project status as of **2026-12-09**. It distinguishes physical NSLU2
 | Spare-key OpenWrt ext4 root filesystem | [USB preparation record](../tests/usb-rootfs-prep-2026-12-08.md) | Archive verified and extracted on the Linux host; no successful NSLU2 USB-root mount is recorded. The original Debian media remains set aside. |
 | Output-only RAM marker fallback | [CI run 48226900756](https://github.com/fantuz/NSLU2-revival/actions/runs/48226900756), [playbook](output-only-ram-marker.md) | Its distinct builder and artifact are integrated into `main`. It prints a unique marker and heartbeat without serial input. **No hardware trial is recorded.** |
 | PTY-corrected DHCP-first RAM network probe | [CI run 48306006015](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015), [artifact 16285740900](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015/artifacts/16285740900), [build record](../tests/ram-network-build-2026-12-09.md), [playbook](ram-network-probe.md) | CI checked ARM big-endian applets under QEMU, NPE-B, initramfs layout, RAM bounds, `CONFIG_FEATURE_DEVPTS`, the ptmx symlink/mount, and an end-to-end PTY-backed token shell through a native BusyBox twin. Hardware already proved static fallback, ping, and TCP 2323 with an older image; that image failed PTY allocation and is superseded. One corrected board login remains. |
+| Tiny-appliance service profiles | [Design and qualification plan](service-profiles.md), [M6 issue #16](https://github.com/fantuz/NSLU2-revival/issues/16) | Design only. Recovery, DNS-filtering, and ChaosKey/time roles are not built or run. Each depends on a stable network/USB/kernel baseline and its own measured memory and soak gate. |
 
 ## Open questions and next evidence
 
@@ -30,6 +31,7 @@ This is the project status as of **2026-12-09**. It distinguishes physical NSLU2
 3. **Serial input:** why does connecting adapter TX cause repeated blank input/output? The software error amplifier was fixed, but no electrical cause has been proved. A controlled raw-byte capture is a fallback diagnostic.
 4. **Original media:** image the surviving old USB device before trying repairs. Do not use it for destructive experiments.
 5. **Kernel size:** obtain a reproducible kernel source/config and measure changes against the 11,038,520-byte decompressed published Image and actual boot memory. The published binary's exact `.config` is not known.
+6. **Service role:** after M2–M4, which single [tiny-appliance profile](service-profiles.md) passes the 8 MiB idle-memory, bounded-write, repeated-boot, and 24–72 hour soak gates on Unit A?
 
 ## Repository integration checkpoint
 
