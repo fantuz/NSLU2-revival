@@ -112,16 +112,20 @@ def find_xz_image(raw: bytes) -> tuple[int, int, int]:
     return candidates[0]
 
 
-def compiler_from_header(path: Path) -> str:
+def string_define_from_header(path: Path, name: str) -> str:
     text = path.read_text(encoding="utf-8")
     match = re.search(
-        r'^#define\s+LINUX_COMPILER\s+"([^"]+)"\s*$',
+        rf'^#define\s+{re.escape(name)}\s+"([^"]+)"\s*$',
         text,
         re.MULTILINE,
     )
     if not match:
-        raise ValueError(f"No LINUX_COMPILER in {path}")
+        raise ValueError(f"No {name} in {path}")
     return match.group(1)
+
+
+def compiler_from_header(path: Path) -> str:
+    return string_define_from_header(path, "LINUX_COMPILER")
 
 def posix_cksum(path: Path) -> tuple[int, int]:
     fields = subprocess.check_output(["cksum", str(path)], text=True).split()
@@ -139,6 +143,8 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--kernel-version", required=True)
     parser.add_argument("--gcc-version", required=True)
+    parser.add_argument("--build-user", required=True)
+    parser.add_argument("--build-host", required=True)
     parser.add_argument("--openwrt-commit", required=True)
     args = parser.parse_args()
 
@@ -191,10 +197,18 @@ def main() -> None:
         raise AssertionError("POSIX checksum length mismatch")
 
     compiler = compiler_from_header(args.compiler_header)
+    build_user = string_define_from_header(args.compiler_header, "LINUX_COMPILE_BY")
+    build_host = string_define_from_header(args.compiler_header, "LINUX_COMPILE_HOST")
     built_release = args.kernel_release.read_text(encoding="utf-8").strip()
     if args.gcc_version not in compiler:
         raise ValueError(
             f"Built compiler does not contain pinned GCC {args.gcc_version}: {compiler}"
+        )
+    if build_user != args.build_user or build_host != args.build_host:
+        raise ValueError(
+            "Built kernel identity differs from pinned values: "
+            f"{build_user!r}@{build_host!r} != "
+            f"{args.build_user!r}@{args.build_host!r}"
         )
     if built_release != args.kernel_version:
         raise ValueError(
@@ -210,6 +224,8 @@ def main() -> None:
             "kernel_version": args.kernel_version,
             "source_lock_sha256": sha256(args.source_lock.read_bytes()),
             "compiler": compiler,
+            "kernel_build_user": build_user,
+            "kernel_build_host": build_host,
             "built_kernel_release": built_release,
         },
         "target": {
