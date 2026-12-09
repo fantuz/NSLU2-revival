@@ -63,3 +63,11 @@ exec 0x01000000
 Watch serial at 115200 8N1. Linux 6.12 boot lines should lead to a single `NSLU2_SERIAL_READY` line. The probe does not start SSH or network service. A quiet serial console after that line is expected while adapter TX remains disconnected.
 
 For an interactive shell in a later trial, power off before adding **adapter TX → NSLU2 J2 pin 2**. Keep **NSLU2 J2 pin 3 → adapter RX** and **J2 pin 4 → adapter GND**, with adapter VCC disconnected. Reboot the same RAM probe; after the ready line, type `shell` and Enter in the serial terminal. A shell prompt should appear once. If it exits, `/init` returns to waiting for `shell` rather than spawning prompts repeatedly.
+
+## Serial input check
+
+The ready line proves board TX → adapter RX is working; it does not test the other direction. This init waits for the exact lowercase `shell` line before printing a prompt. PuTTY local echo may be off, so typed letters might not appear until the NSLU2 receives them. First try `shell` followed by Enter. If that gives no prompt, send a fresh `shell` followed by **Ctrl+J** (line feed), which avoids a possible carriage-return translation problem.
+
+In PuTTY **Connection → Serial**, use 115200 baud, 8 data bits, no parity, 1 stop bit, and **Flow control = None**. RTS/CTS or DSR/DTR can prevent PC-to-board transmission when only TX, RX, and ground are connected. [PuTTY serial settings](https://the.earth.li/~sgtatham/putty/0.81/htmldoc/Chapter4.html)
+
+The [NSLU2 J2 pinout](https://www.rigacci.org/wiki/doku.php/doc/appunti/hardware/nslu2#serial_port_pinout) is pin 2 = board RX (adapter TX), pin 3 = board TX (adapter RX), pin 4 = ground, and pin 1 = 3.3 V (leave unconnected). If input still fails, power off before changing leads. With the adapter detached from the board, short **adapter TX to adapter RX** for a host-side loopback check; with PuTTY local echo off, typed characters should return to the window. Before connecting adapter TX to J2 pin 2, confirm that its idle level relative to ground is approximately +3.3 V TTL, not 5 V or PC RS-232 voltage. Do not connect adapter VCC.
