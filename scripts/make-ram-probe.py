@@ -20,7 +20,7 @@ import tempfile
 
 
 KERNEL_SHA256 = "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"
-ROOTFS_SHA256 = "2260e7f5d61054754a82287244b13a74b7d8200e21543c4a7836b901ce04ae48"
+ROOTFS_SHA256 = "bf8bb8d25d667270d044f11b9a507390bb4495dbd56b294b6e371376779e0908"
 KERNEL_SIZE = 3_141_155
 KERNEL_BASE = 0x01000000
 INITRAMFS_BASE = 0x01D00000
@@ -146,7 +146,7 @@ def main():
     if len(raw) != KERNEL_SIZE or digest(raw) != KERNEL_SHA256:
         raise ValueError("Kernel does not match the published extracted 2025 image")
     if digest(rootfs) != ROOTFS_SHA256:
-        raise ValueError("Mini rootfs does not match the verified LED-probe artifact")
+        raise ValueError("Mini rootfs does not match the verified serial-v2 artifact")
 
     cpio = make_initramfs(args.mini_rootfs)
     initramfs_end = INITRAMFS_BASE + len(cpio)
@@ -164,8 +164,8 @@ def main():
         raise ValueError("Decompressed kernel plus 2 MiB guard overlaps zImage load")
 
     args.out.mkdir(parents=True, exist_ok=True)
-    cpio_path = args.out / "mini-initramfs.cpio"
-    kernel_path = args.out / "openwrt-ram-init-kernel.bin"
+    cpio_path = args.out / "nslu2-serial-v2-initramfs.cpio"
+    kernel_path = args.out / "nslu2-serial-v2-kernel.bin"
     cpio_path.write_bytes(cpio)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -187,6 +187,7 @@ def main():
 
     manifest = "\n".join([
         "RAM-only experimental NSLU2 initramfs probe; never flash these files.",
+        "Serial marker: NSLU2_SERIAL_READY_V2",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source mini rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
         f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
