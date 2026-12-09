@@ -13,7 +13,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 | Other candidates | APEX, NetBSD, and small-OS experiments were built or inspected offline; they have not been booted on this unit. [Offline record](tests/offline-build-2026-12-08.md). |
 | Preservation | No experimental image has been written to NSLU2 flash. RedBoot is functional; this project has not changed SysConf. |
 
-The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), and optional persistent boot/recovery (M5). The next action is the [corrected RAM network trial](docs/ram-network-probe.md) with both USB ports empty and receive-only serial.
+The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), optional persistent boot/recovery (M5), and qualified tiny-appliance service profiles (M6). The next action is the [corrected RAM network trial](docs/ram-network-probe.md) with both USB ports empty and receive-only serial.
 ## Project files
 
 - [Roadmap and milestones](docs/roadmap.md): goals, acceptance evidence, and integration rules.
@@ -25,6 +25,7 @@ The [roadmap](docs/roadmap.md) sets five milestones: baseline/recovery (M1), a h
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
 - [Graceful front power button](docs/graceful-power-button.md): GPIO-based shutdown and safe reset-button policy for a persistent USB-root image.
+- [Tiny-appliance service profiles](docs/service-profiles.md): recovery, DNS-filtering, and ChaosKey/time roles with architecture and memory gates.
 - [First Linux RAM boot](docs/first-linux-ram-boot.md): the original cold-USB trial procedure and observations.
 - [RAM initramfs probe](docs/ram-initramfs-probe.md): current serial V2 image and exact checksums.
 - [Output-only RAM marker](docs/output-only-ram-marker.md): integrated fallback that prints a unique heartbeat without serial input; hardware trial pending.
