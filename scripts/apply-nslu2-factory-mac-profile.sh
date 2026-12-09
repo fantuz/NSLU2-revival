@@ -40,8 +40,8 @@ done
 git -C "$openwrt_dir" apply --check "$profile_root/openwrt-kernel.patch"
 git -C "$openwrt_dir" apply "$profile_root/openwrt-kernel.patch"
 
-install -D -m 0755 +	"$profile_root/files/etc/board.d/03_nslu2_factory_mac" "$board_dst"
-install -D -m 0644 +	"$profile_root/files/lib/functions/nslu2-factory-mac.sh" "$helper_dst"
+install -D -m 0755 "$profile_root/files/etc/board.d/03_nslu2_factory_mac" "$board_dst"
+install -D -m 0644 "$profile_root/files/lib/functions/nslu2-factory-mac.sh" "$helper_dst"
 
 echo "Applied optional NSLU2 factory-MAC profile to $openwrt_dir"
 echo "The checkout is intentionally dirty; do not use it for the baseline build."
