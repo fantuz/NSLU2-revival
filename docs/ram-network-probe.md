@@ -14,7 +14,7 @@ The published kernel has `CONFIG_UNIX98_PTYS=y` but no devtmpfs. The corrected r
 
 ### Recommended home-LAN topology
 
-The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service and reserve a stable address for the NSLU2 MAC. For the unit already identified as `00:14:bf:62:ce:c2`, a reservation such as `192.168.2.77` is suitable; use separate reservations for the other units. Remove any DHCP deny rule for the tested MAC.
+The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service and reserve a stable address for the NSLU2 MAC. For the unit already identified as `<NSLU2_MAC>`, a reservation such as `192.168.2.77` is suitable; use separate reservations for the other units. Remove any DHCP deny rule for the tested MAC.
 
 RedBoot and the booted Linux system can use different subnets on the same Ethernet segment:
 
@@ -30,7 +30,7 @@ nslu2_nic=enp1s0
 ip -br -4 addr show dev "$nslu2_nic"
 sudo ip addr add 192.168.0.2/24 dev "$nslu2_nic"
 ip -br -4 addr show dev "$nslu2_nic"
-ss -lunp | grep -E ':(67|69)\\b' || :
+ss -lunp | grep -E ':(67|69)([[:space:]]|$)' || :
 ```
 
 If `ip addr add` reports that the address already exists, inspect the displayed addresses and do not add a duplicate. UDP port 69 is the expected TFTP listener. Nothing on the Linux host should listen on UDP port 67 while this interface is attached to the home LAN. A `dnsmasq` instance used only for TFTP must have no `dhcp-range`; the existing standalone `in.tftpd` setup is simpler.
