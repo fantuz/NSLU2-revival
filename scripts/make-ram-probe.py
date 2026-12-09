@@ -20,7 +20,7 @@ import tempfile
 
 
 KERNEL_SHA256 = "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"
-ROOTFS_SHA256 = "b48b72b1a12d0569878e31d97bce43646b1a6d03e597206dc93e2f5080d62e17"
+ROOTFS_SHA256 = "2260e7f5d61054754a82287244b13a74b7d8200e21543c4a7836b901ce04ae48"
 KERNEL_SIZE = 3_141_155
 KERNEL_BASE = 0x01000000
 INITRAMFS_BASE = 0x01D00000
@@ -195,7 +195,7 @@ def main():
         f"Kernel load: {KERNEL_BASE:#010x}-{KERNEL_BASE + len(patched) - 1:#010x} ({len(patched)} bytes)",
         f"{cpio_path.name}: sha256 {digest(cpio)}",
         f"{kernel_path.name}: sha256 {digest(patched)}",
-        "Load CPIO first, kernel last. Kernel command is not validated on hardware.",
+        "Load CPIO first, kernel last; use exec 0x01000000 after checksum verification. This rebuilt image requires a hardware trial.",
     ]) + "\n"
     (args.out / "manifest.txt").write_text(manifest)
     print(manifest, end="")
