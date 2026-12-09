@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The first hardware run booted Linux 6.12.33, repeatedly printed `NSLU2_NET_HEARTBEAT: 192.168.0.77`, replied to three pings at about 0.5 ms, and accepted a TCP connection on port 2323. The Telnet server then returned `telnetd: can't find free pty`. Investigation proved that BusyBox had been built without `CONFIG_FEATURE_DEVPTS`; the static `/dev/ptmx` layout also needed replacement. The corrected probe enables BusyBox devpts support, mounts devpts with an accessible `ptmx`, uses `/dev/ptmx -> pts/ptmx`, and repeats the boot-local token and listener state on serial. CI now completes a real PTY-backed token login and shell command. One corrected board login remains the final network-path acceptance check.
+**Status (2026-12-09):** The first hardware run booted Linux 6.12.33, reached static fallback, passed ping and TCP 2323, then exposed a missing-devpts PTY defect. The PTY-corrected probe has now succeeded on hardware: devpts and `/dev/ptmx -> pts/ptmx` were present, NPE-B loaded, `eth0` linked at 100 Mb/s full duplex, router DHCP assigned `192.168.2.106/24`, and the probe reported a listener on `192.168.2.106:2323`. The boot-local token value is intentionally absent from the repository, and token-gated board login is still pending. On this same unit Linux reported `96:9b:b5:12:76:19`, not RedBoot's `00:14:bf:62:ce:c2`; the MAC discrepancy remains unresolved.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -14,7 +14,7 @@ The published kernel has `CONFIG_UNIX98_PTYS=y` but no devtmpfs. The corrected r
 
 ### Recommended home-LAN topology
 
-The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service and reserve a stable address for the NSLU2 MAC. For the unit already identified as `<NSLU2_MAC>`, a reservation such as `192.168.2.77` is suitable; use separate reservations for the other units. Remove any DHCP deny rule for the tested MAC.
+The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service. A reservation is useful only after identifying the MAC Linux actually presents. In the corrected hardware run, Linux used locally administered `96:9b:b5:12:76:19` while RedBoot on the same unit reported `00:14:bf:62:ce:c2`; do not assume the RedBoot address is the DHCP-client address. The Linux address's stability across boots has not yet been established, so fleet reservations are not yet considered repeatable.
 
 RedBoot and the booted Linux system can use different subnets on the same Ethernet segment:
 
@@ -60,7 +60,7 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
    ```
 
 5. Load the checksum-verified RAM pair and use plain `exec 0x01000000`.
-6. Expect DHCP DISCOVER/OFFER/REQUEST/ACK in the capture and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: 192.168.2.77` on serial.
+6. Expect DHCP DISCOVER/OFFER/REQUEST/ACK in the capture and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: <router-assigned address>` on serial. The corrected hardware run received `192.168.2.106`; a reservation may produce a different valid address.
 7. Ping the reported lease, test TCP 2323, paste the repeated serial token into Telnet, and record:
 
    ```sh
@@ -152,4 +152,4 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-The CI checks source hashes, binary architecture, applets, cpio layout, RAM address bounds, devpts layout, and a real token-gated PTY shell command. Hardware has proved RAM userspace, static fallback, ping, and the TCP listener. It also exposed and thereby invalidated the older PTY configuration. Token-gated login must now pass once with this corrected artifact before the network path is accepted. The fallback address is usable only from a host on `192.168.0.0/24`. If DHCP succeeds, use the serial-reported lease instead of RedBoot's old `192.168.0.1` address.
+The CI checks source hashes, binary architecture, applets, cpio layout, RAM address bounds, devpts layout, and a real token-gated PTY shell command. Corrected hardware has now proved RAM userspace, devpts/ptmx, NPE-B firmware startup, 100 Mb/s full-duplex link, router DHCP, and the TCP 2323 listener. A token-gated board login and shell command remain required before the network path is fully accepted. The Linux-versus-RedBoot MAC discrepancy is recorded but not diagnosed here. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1` address.
