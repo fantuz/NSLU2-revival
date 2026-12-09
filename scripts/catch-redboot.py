@@ -8,9 +8,16 @@ allowlist of read-only RedBoot commands.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import errno
+import json
+import os
+from pathlib import Path
 import select
 import socket
 import sys
+import tempfile
 import time
 
 
@@ -24,6 +31,7 @@ INTERRUPT_INTERVAL = 0.1
 RECEIVE_TIMEOUT = 0.025
 CONNECTED_WAIT = 8.0
 PROMPT_SETTLE = 0.2
+TRACE_DIRECTORY = Path(__file__).resolve().parents[1] / "out" / "diagnostics"
 READ_ONLY_COMMANDS = {
     "help",
     "help load",
@@ -41,6 +49,74 @@ class ConnectionStats:
     def __init__(self) -> None:
         self.saw_countdown = False
         self.interrupts_sent = 0
+        self.wire_bytes = 0
+        self.console_bytes = 0
+        self.chunks = 0
+
+
+class TraceLog:
+    """Local JSONL diagnostics; never writes bytes received from RedBoot."""
+
+    def __init__(self, path: Path, stream) -> None:
+        self.path = path
+        self.stream = stream
+        self.started = time.monotonic()
+        self.failed = False
+
+    @classmethod
+    def create(cls) -> TraceLog:
+        TRACE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        fd, name = tempfile.mkstemp(
+            prefix=f"redboot-{stamp}-", suffix=".jsonl", dir=TRACE_DIRECTORY,
+        )
+        try:
+            stream = os.fdopen(fd, "w", encoding="utf-8", buffering=1)
+        except BaseException:
+            os.close(fd)
+            raise
+        return cls(Path(name), stream)
+
+    def elapsed(self, when: float | None = None) -> float:
+        return round((time.monotonic() if when is None else when) - self.started, 6)
+
+    def event(self, name: str, **details) -> None:
+        if self.failed:
+            return
+        record = {
+            "event": name,
+            "utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "elapsed_s": self.elapsed(),
+            **details,
+        }
+        try:
+            self.stream.write(json.dumps(record, sort_keys=True) + "\n")
+        except OSError as error:
+            self.failed = True
+            print(f"Trace write failed: {error}", file=sys.stderr)
+
+    def close(self) -> None:
+        try:
+            self.stream.close()
+        except OSError as error:
+            print(f"Trace close failed: {error}", file=sys.stderr)
+
+
+def connect_error(error: OSError) -> tuple[str, int | None, str | None]:
+    """Return a portable category plus the actual OS error code and name."""
+    code = error.errno
+    if code is None:
+        code = getattr(error, "winerror", None)
+    name = errno.errorcode.get(code) if code is not None else None
+    if isinstance(error, TimeoutError) or code in (errno.ETIMEDOUT, 10060):
+        category = "timeout"
+    elif isinstance(error, ConnectionRefusedError) or code in (errno.ECONNREFUSED, 10061):
+        category = "refused"
+    elif code in (errno.EHOSTUNREACH, errno.ENETUNREACH, 10051, 10065):
+        category = "unreachable"
+    else:
+        category = "error"
+    return category, code, name
 
 
 class TelnetFilter:
@@ -92,56 +168,99 @@ def show(data: bytes) -> None:
 def receive_prompt(
     connection: socket.socket, telnet: TelnetFilter, deadline: float,
     interrupt_boot: bool = False, stats: ConnectionStats | None = None,
+    trace: TraceLog | None = None, attempt: int | None = None,
 ) -> bool:
     tail = b""
     last_interrupt = float("-inf")
     prompt_since = None
-    while time.monotonic() < deadline:
-        now = time.monotonic()
-        # The autoboot script also prints "RedBoot> boot;exec ...". Wait briefly
-        # for the rest of that line before accepting a bare interactive prompt.
-        if prompt_since is not None and now - prompt_since >= PROMPT_SETTLE:
-            # A command suffix could be queued if the process was descheduled.
-            # Consume it before declaring the prompt interactive.
+    outcome = "exception"
+    try:
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            # The autoboot script also prints "RedBoot> boot;exec ...". Wait briefly
+            # for the rest of that line before accepting a bare interactive prompt.
+            if prompt_since is not None and now - prompt_since >= PROMPT_SETTLE:
+                # A command suffix could be queued if the process was descheduled.
+                # Consume it before declaring the prompt interactive.
+                try:
+                    readable, _, _ = select.select([connection], [], [], 0)
+                except (OSError, ValueError):
+                    outcome = "select_error"
+                    return False
+                if not readable:
+                    outcome = "prompt"
+                    return True
+            if interrupt_boot and prompt_since is None and now - last_interrupt >= INTERRUPT_INTERVAL:
+                try:
+                    connection.sendall(b"\x03")
+                except OSError as error:
+                    outcome = "interrupt_send_error"
+                    if trace is not None:
+                        trace.event("io_error", attempt=attempt, operation="send_ctrl_c",
+                                    errno=error.errno, error_type=type(error).__name__)
+                    return False
+                last_interrupt = now
+                if stats is not None:
+                    stats.interrupts_sent += 1
+                if trace is not None:
+                    trace.event("ctrl_c", attempt=attempt)
+            connection.settimeout(min(RECEIVE_TIMEOUT, max(0.001, deadline - time.monotonic())))
             try:
-                readable, _, _ = select.select([connection], [], [], 0)
-            except OSError:
+                chunk = connection.recv(4096)
+            except socket.timeout:
+                continue
+            except OSError as error:
+                outcome = "receive_error"
+                if trace is not None:
+                    trace.event("io_error", attempt=attempt, operation="recv",
+                                errno=error.errno, error_type=type(error).__name__)
                 return False
-            if not readable:
-                return True
-        if interrupt_boot and prompt_since is None and now - last_interrupt >= INTERRUPT_INTERVAL:
-            try:
-                connection.sendall(b"\x03")
-            except OSError:
+            if not chunk:
+                outcome = "eof"
                 return False
-            last_interrupt = now
+            data, replies = telnet.feed(chunk)
             if stats is not None:
-                stats.interrupts_sent += 1
-        connection.settimeout(min(RECEIVE_TIMEOUT, max(0.001, deadline - time.monotonic())))
-        try:
-            chunk = connection.recv(4096)
-        except socket.timeout:
-            continue
-        except OSError:
-            return False
-        if not chunk:
-            return False
-        data, replies = telnet.feed(chunk)
-        if replies:
-            try:
-                connection.sendall(replies)
-            except OSError:
-                return False
-        show(data)
-        if data:
-            tail = (tail + data)[-512:]
-            if stats is not None and BOOT_COUNTDOWN in tail:
-                stats.saw_countdown = True
-            prompt_since = time.monotonic() if tail.rstrip(b" \t\r\n").endswith(PROMPT) else None
-    return False
+                stats.wire_bytes += len(chunk)
+                stats.console_bytes += len(data)
+                stats.chunks += 1
+            if trace is not None:
+                trace.event("receive", attempt=attempt, wire_bytes=len(chunk),
+                            console_bytes=len(data), telnet_reply_bytes=len(replies))
+            if replies:
+                try:
+                    connection.sendall(replies)
+                except OSError as error:
+                    outcome = "telnet_reply_error"
+                    if trace is not None:
+                        trace.event("io_error", attempt=attempt, operation="send_telnet_reply",
+                                    errno=error.errno, error_type=type(error).__name__)
+                    return False
+            show(data)
+            if data:
+                tail = (tail + data)[-512:]
+                if stats is not None and not stats.saw_countdown and BOOT_COUNTDOWN in tail:
+                    stats.saw_countdown = True
+                    if trace is not None:
+                        trace.event("countdown", attempt=attempt)
+                candidate = tail.rstrip(b" \t\r\n").endswith(PROMPT)
+                if candidate and prompt_since is None and trace is not None:
+                    trace.event("prompt_candidate", attempt=attempt)
+                prompt_since = time.monotonic() if candidate else None
+        outcome = "deadline"
+        return False
+    finally:
+        if trace is not None:
+            trace.event("connected_end", attempt=attempt, outcome=outcome,
+                        chunks=stats.chunks if stats is not None else None,
+                        wire_bytes=stats.wire_bytes if stats is not None else None,
+                        console_bytes=stats.console_bytes if stats is not None else None,
+                        countdown_seen=stats.saw_countdown if stats is not None else None,
+                        ctrl_c_sent=stats.interrupts_sent if stats is not None else None)
 
 
-def catch(host: str, port: int, timeout: float) -> tuple[socket.socket, TelnetFilter] | None:
+def catch(
+    host: str, port: int, timeout: float, trace: TraceLog | None = None,
+) -> tuple[socket.socket, TelnetFilter] | None:
     start = time.monotonic()
     deadline = start + timeout
     last_error = "no connection"
@@ -149,44 +268,99 @@ def catch(host: str, port: int, timeout: float) -> tuple[socket.socket, TelnetFi
     connections = 0
     countdowns = 0
     interrupts = 0
-    while time.monotonic() < deadline:
-        attempts += 1
-        connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        connection.settimeout(min(CONNECT_TIMEOUT, max(0.001, deadline - time.monotonic())))
-        try:
-            connection.connect((host, port))
-            connections += 1
-            print(f"TCP connected after {time.monotonic() - start:.3f}s (attempt {attempts}).", flush=True)
-            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            telnet = TelnetFilter()
-            stats = ConnectionStats()
-            caught = receive_prompt(
-                connection, telnet, min(deadline, time.monotonic() + CONNECTED_WAIT),
-                interrupt_boot=True, stats=stats,
-            )
-            countdowns += stats.saw_countdown
-            interrupts += stats.interrupts_sent
-            if caught:
-                print(f"RedBoot prompt confirmed after {time.monotonic() - start:.3f}s. ",
-                      f"Sent {interrupts} Ctrl-C bytes over {connections} connection(s).", flush=True)
-                return connection, telnet
-            last_error = "connected, but no stable RedBoot prompt appeared"
-        except OSError as error:
-            if connections == 0:
-                last_error = str(error)
-        connection.close()
-        time.sleep(min(RETRY_DELAY, max(0.0, deadline - time.monotonic())))
-    print(f"\nNo RedBoot prompt within {timeout:g} seconds. ",
-          f"TCP attempts: {attempts}; connections: {connections}; ",
-          f"countdowns seen: {countdowns}; Ctrl-C bytes sent: {interrupts}. ",
-          f"Last error: {last_error}.", file=sys.stderr)
-    if connections == 0:
-        print("Check the wired host route, ARP, and switch forwarding during the brief boot window.",
-              file=sys.stderr)
-    else:
-        print("If the serial adapter is attached, disconnect it while catching RedBoot; ",
-              "this unit may select the serial console first.", file=sys.stderr)
-    return None
+    histogram: Counter[str] = Counter()
+    outcome = "exception"
+    try:
+        while time.monotonic() < deadline:
+            connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            keep_connection = False
+            try:
+                connection.settimeout(min(CONNECT_TIMEOUT, max(0.001, deadline - time.monotonic())))
+                attempts += 1
+                connect_started = time.monotonic()
+                try:
+                    connection.connect((host, port))
+                except KeyboardInterrupt:
+                    histogram["interrupted"] += 1
+                    if trace is not None:
+                        trace.event(
+                            "connect_attempt", attempt=attempts,
+                            start_s=trace.elapsed(connect_started),
+                            duration_ms=round((time.monotonic() - connect_started) * 1000, 3),
+                            result="interrupted", errno=None, errno_name=None,
+                        )
+                    raise
+                except OSError as error:
+                    connect_ended = time.monotonic()
+                    category, code, name = connect_error(error)
+                    key = f"{category}/{name or code}" if code is not None else category
+                    histogram[key] += 1
+                    if trace is not None:
+                        trace.event(
+                            "connect_attempt", attempt=attempts,
+                            start_s=trace.elapsed(connect_started),
+                            duration_ms=round((connect_ended - connect_started) * 1000, 3),
+                            result=category, errno=code, errno_name=name,
+                            error_type=type(error).__name__,
+                        )
+                    if connections == 0:
+                        last_error = str(error)
+                else:
+                    connect_ended = time.monotonic()
+                    connections += 1
+                    histogram["connected"] += 1
+                    if trace is not None:
+                        trace.event(
+                            "connect_attempt", attempt=attempts,
+                            start_s=trace.elapsed(connect_started),
+                            duration_ms=round((connect_ended - connect_started) * 1000, 3),
+                            result="connected", errno=None, errno_name=None,
+                            source_ip=connection.getsockname()[0],
+                        )
+                    print(f"TCP connected after {time.monotonic() - start:.3f}s (attempt {attempts}).", flush=True)
+                    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    telnet = TelnetFilter()
+                    stats = ConnectionStats()
+                    caught = receive_prompt(
+                        connection, telnet, min(deadline, time.monotonic() + CONNECTED_WAIT),
+                        interrupt_boot=True, stats=stats, trace=trace, attempt=attempts,
+                    )
+                    countdowns += stats.saw_countdown
+                    interrupts += stats.interrupts_sent
+                    if caught:
+                        keep_connection = True
+                        outcome = "prompt"
+                        print(f"RedBoot prompt confirmed after {time.monotonic() - start:.3f}s. ",
+                              f"Sent {interrupts} Ctrl-C bytes over {connections} connection(s).", flush=True)
+                        return connection, telnet
+                    last_error = "connected, but no stable RedBoot prompt appeared"
+            finally:
+                if not keep_connection:
+                    connection.close()
+            time.sleep(min(RETRY_DELAY, max(0.0, deadline - time.monotonic())))
+        outcome = "no_prompt"
+        histogram_text = ", ".join(f"{key}={count}" for key, count in sorted(histogram.items())) or "none"
+        print(f"\nNo RedBoot prompt within {timeout:g} seconds. ",
+              f"TCP attempts: {attempts}; connections: {connections}; ",
+              f"countdowns seen: {countdowns}; Ctrl-C bytes sent: {interrupts}. ",
+              f"Last error: {last_error}.", file=sys.stderr)
+        print(f"TCP result histogram: {histogram_text}.", file=sys.stderr)
+        if connections == 0:
+            print("Check the wired host route, ARP, and switch forwarding during the brief boot window.",
+                  file=sys.stderr)
+        else:
+            print("If the serial adapter is attached, disconnect it while catching RedBoot; ",
+                  "this unit may select the serial console first.", file=sys.stderr)
+        return None
+    except KeyboardInterrupt:
+        outcome = "interrupted"
+        raise
+    finally:
+        if trace is not None:
+            trace.event("summary", outcome=outcome, attempts=attempts,
+                        connections=connections, countdowns_seen=countdowns,
+                        ctrl_c_sent=interrupts, histogram=dict(sorted(histogram.items())),
+                        last_error=last_error)
 
 
 def inventory(connection: socket.socket, telnet: TelnetFilter) -> None:
@@ -231,31 +405,67 @@ def main() -> int:
         "--timeout", type=float, default=90.0,
         help="seconds to wait, including repeated boot attempts (default: 90)",
     )
+    parser.add_argument(
+        "--trace", action="store_true",
+        help="write a unique local JSONL trace of connection timing and byte counts",
+    )
     args = parser.parse_args()
     if not 1 <= args.port <= 65535 or args.timeout <= 0:
         parser.error("--port must be 1..65535 and --timeout must be positive")
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route_probe:
-            route_probe.connect((args.host, args.port))
-            source = route_probe.getsockname()[0]
-            print(f"Host route source: {source}", flush=True)
-            if args.expect_source and source != args.expect_source:
-                print(f"Expected source {args.expect_source}; fix the host route before power-on.",
-                      file=sys.stderr)
-                return 1
+        trace = TraceLog.create() if args.trace else None
     except OSError as error:
-        print(f"No IPv4 route to {args.host}: {error}", file=sys.stderr)
+        print(f"Could not create trace file: {error}", file=sys.stderr)
         return 1
-    print("Leave the USB-UART adapter disconnected until RedBoot is halted on this unit.",
-          flush=True)
-    print(f"Waiting for {args.host}:{args.port}; power on the NSLU2 now.", flush=True)
-    result = catch(args.host, args.port, args.timeout)
-    if result is None:
-        return 1
-    connection, telnet = result
-    with connection:
-        inventory(connection, telnet)
-    return 0
+    try:
+        if trace is not None:
+            print(f"Trace file: {trace.path}", flush=True)
+            trace.event("session_start", host=args.host, port=args.port,
+                        timeout_s=args.timeout, expected_source=args.expect_source,
+                        connect_timeout_s=CONNECT_TIMEOUT, retry_delay_s=RETRY_DELAY)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route_probe:
+                route_probe.connect((args.host, args.port))
+                source = route_probe.getsockname()[0]
+                print(f"Host route source: {source}", flush=True)
+                if trace is not None:
+                    trace.event("route", source_ip=source)
+                if args.expect_source and source != args.expect_source:
+                    print(f"Expected source {args.expect_source}; fix the host route before power-on.",
+                          file=sys.stderr)
+                    if trace is not None:
+                        trace.event("route_mismatch", expected_source=args.expect_source,
+                                    source_ip=source)
+                    return 1
+        except OSError as error:
+            print(f"No IPv4 route to {args.host}: {error}", file=sys.stderr)
+            if trace is not None:
+                category, code, name = connect_error(error)
+                trace.event("route_error", result=category, errno=code,
+                            errno_name=name, error_type=type(error).__name__)
+            return 1
+        print("Leave the USB-UART adapter disconnected until RedBoot is halted on this unit.",
+              flush=True)
+        print(f"Waiting for {args.host}:{args.port}; power on the NSLU2 now.", flush=True)
+        result = catch(args.host, args.port, args.timeout, trace=trace)
+        if result is None:
+            return 1
+        connection, telnet = result
+        with connection:
+            inventory(connection, telnet)
+        return 0
+    except KeyboardInterrupt:
+        if trace is not None:
+            trace.event("interrupted")
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+    except Exception as error:
+        if trace is not None:
+            trace.event("exception", error_type=type(error).__name__)
+        raise
+    finally:
+        if trace is not None:
+            trace.close()
 
 
 if __name__ == "__main__":
