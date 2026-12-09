@@ -38,7 +38,7 @@ class CatchRedBootTests(unittest.TestCase):
                     with connection:
                         connection.settimeout(0.05)
                         # Ignore interrupts until the boot script is ready.
-                        ready_at = time.monotonic() + 0.45
+                        ready_at = time.monotonic() + 3.4
                         while time.monotonic() < ready_at:
                             try:
                                 observed["early"] += connection.recv(1024)
@@ -58,7 +58,8 @@ class CatchRedBootTests(unittest.TestCase):
                                 break
                             observed["late"] += chunk
                             if b"\x03" in observed["late"]:
-                                connection.sendall(b"^C\r\nRedBoot>")
+                                connection.sendall(b"^C\r\nRedBoot> ")
+                                time.sleep(0.35)
                                 return
                         raise AssertionError("No Ctrl-C arrived after the boot banner")
             except Exception as error:  # Pass thread errors back to the test.
@@ -68,7 +69,7 @@ class CatchRedBootTests(unittest.TestCase):
         server.start()
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            result = redboot.catch("127.0.0.1", port, timeout=5)
+            result = redboot.catch("127.0.0.1", port, timeout=6)
         if result is not None:
             result[0].close()
         server.join(timeout=5)
@@ -79,6 +80,30 @@ class CatchRedBootTests(unittest.TestCase):
         self.assertIn(b"\x03", observed["early"])
         self.assertIn(b"\x03", observed["late"])
         self.assertIn("RedBoot>", output.getvalue())
+
+    def test_autoboot_command_is_not_mistaken_for_interactive_prompt(self) -> None:
+        """Autoboot may print a prompt prefix before the command text arrives."""
+        client, server = socket.socketpair()
+
+        def fake_autoboot() -> None:
+            with server:
+                server.sendall(b"RedBoot>")
+                time.sleep(0.05)
+                server.sendall(b" boot;exec 0x01d00000\r\n")
+
+        thread = threading.Thread(target=fake_autoboot, daemon=True)
+        thread.start()
+        output = io.StringIO()
+        with client:
+            with contextlib.redirect_stdout(output):
+                caught = redboot.receive_prompt(
+                    client, redboot.TelnetFilter(), time.monotonic() + 1,
+                    interrupt_boot=True,
+                )
+        thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(caught)
+        self.assertIn("RedBoot> boot;exec", output.getvalue())
 
     def test_inventory_rejects_flash_erase(self) -> None:
         class RecordingConnection:
