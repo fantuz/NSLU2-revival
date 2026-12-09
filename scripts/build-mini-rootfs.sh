@@ -108,16 +108,23 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
 # Keep PID 1 alive without repeatedly spawning a shell if serial input closes.
 # /dev/console is suitable for boot messages, but not an interactive tty.
 exec </dev/null >/dev/console 2>&1
-echo 'NSLU2_SERIAL_READY: RAM userspace reached; type shell then Enter on ttyS0'
-uname -a
-cat /proc/meminfo
+# Keep the accepted request out of this banner so serial feedback cannot
+# accidentally open a shell. A quiet console is expected while waiting.
+echo 'NSLU2_SERIAL_READY_V2: waiting for serial command'
 export PS1='NSLU2# '
 while :; do
   if IFS= read -r request </dev/ttyS0; then
-    if [ "$request" = shell ]; then
-      /bin/busybox setsid /bin/sh -c 'exec /bin/sh -i </dev/ttyS0 >/dev/ttyS0 2>&1'
-      echo 'NSLU2_SERIAL_READY: shell exited; type shell then Enter to restart'
-    fi
+    # This minimal BusyBox has no external '[' applet; case is an ash keyword.
+    case "$request" in
+      shell)
+        /bin/busybox setsid /bin/sh -c 'exec /bin/sh -i </dev/ttyS0 >/dev/ttyS0 2>&1'
+        echo 'NSLU2_SERIAL_READY_V2: waiting for serial command'
+        ;;
+      *)
+        # Serial noise or reflected output must not produce an error flood.
+        sleep 1
+        ;;
+    esac
   else
     # A disconnected or unavailable serial input must not spin or reboot.
     sleep 30
