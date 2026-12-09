@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The PTY-corrected baseline has now passed end to end on one physical NSLU2: Linux 6.12.33 reached router DHCP, `NSLU2_NET_LOGIN_ACCEPTED` appeared, and the interactive BusyBox shell returned the expected kernel, route, memory, and command-line data. The boot-local token value is intentionally absent from the repository. That accepted baseline still used random locally administered MAC `96:9b:b5:12:76:19` instead of RedBoot factory MAC `00:14:bf:62:ce:c2`, and its listener started before `random: crng init done` at about 251.7 seconds. [Hardware acceptance evidence](../tests/network-probe-hardware-acceptance-2026-12-09.md) therefore treats it as a trusted-LAN proof, not a fleet-safe image. The next RAM-only candidate in [PR #26](https://github.com/fantuz/NSLU2-revival/pull/26) restores the validated factory MAC before DHCP and gates token/listener startup on CRNG readiness. Its offline CI passed; hardware acceptance is pending.
+**Status (2026-12-09):** The PTY-corrected baseline passed router DHCP, token acceptance, and an interactive shell but used a random MAC and started before CRNG initialization. PR #26's first hardware trial then proved the fleet identity path: Linux read and applied RedBoot factory MAC `00:14:bf:62:ce:c2` before obtaining router lease `192.168.2.177`. Its first CRNG procfs reader falsely emitted a fatal marker and correctly left token/Telnet disabled; that run 48367229419 artifact 16313664231 is **hardware-rejected and superseded—do not use it**. Corrected [run 48377739197](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197) and [artifact 16320423392](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197/artifacts/16320423392) are green and independently verified. Hardware must still prove the corrected CRNG-ready listener/login path before merge. [Sanitized hardware evidence](../tests/network-probe-factory-mac-crng-hardware-2026-12-09.md).
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -16,7 +16,7 @@ The candidate uses the kernel's root-only, read-only MTD NVMEM sysfs provider. B
 
 The parser requires exactly 12 lowercase hexadecimal characters after conversion, rejects all-zero, all-`ff`, and multicast addresses, formats the remaining value as a MAC address, and passes it to `ifconfig eth0 hw ether` while the interface is down. `/init` then compares `/sys/class/net/eth0/address` byte-for-byte with the expected value. Only the verified path may bring `eth0` up and start DHCP. Any missing partition, short read, invalid value, assignment error, or verification mismatch emits `NSLU2_NET_FACTORY_MAC_FATAL` and remains in a serial heartbeat loop with DHCP and Telnet disabled.
 
-After networking is configured, `/sbin/wait-crng` validates that `/proc/sys/kernel/random/entropy_avail` is numeric and waits until it is at least 256. While waiting it prints `NSLU2_NET_CRNG_WAIT: entropy=...`; on success it prints `NSLU2_NET_CRNG_READY`. Only then does PID 1 read a random UUID, save the boot-local token in RAM, and start Telnet. A missing or malformed readiness source emits `NSLU2_NET_CRNG_FATAL` and leaves the listener disabled. This deliberately permits a several-minute wait on the present hardware.
+After networking is configured, `/sbin/wait-crng` validates that `/proc/sys/kernel/random/entropy_avail` is numeric and waits until it is at least 256. BusyBox ash's `read` builtin cannot safely consume this numeric procfs handler one byte at a time, so the corrected helper uses `entropy="$(cat "$entropy_file" 2>/dev/null)" || entropy=` to request the whole value at offset zero. While waiting it prints `NSLU2_NET_CRNG_WAIT: entropy=...`; on success it prints `NSLU2_NET_CRNG_READY`. Only then does PID 1 read a random UUID, save the boot-local token in RAM, and start Telnet. Missing, empty, or malformed sources emit `NSLU2_NET_CRNG_FATAL` and leave the listener disabled. The hardware initialized CRNG at about 250.1 seconds, so a several-minute wait is expected.
 
 ## Network and token
 
@@ -93,30 +93,32 @@ Do not remove a pre-existing address that is part of the host's normal recovery 
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, `CONFIG_FEATURE_IFCONFIG_HW=y`, and the `dd`, `hexdump`, and `sed` applets, then packages the two new helpers into the same initramfs. It runs the factory parser under QEMU against a fake regular NVMEM file and covers valid, all-zero, all-`ff`, multicast, short, and missing-RedBoot cases. Separate QEMU checks cover CRNG ready, above-threshold, wait-then-ready, and invalid-source paths. Packed-rootfs assertions enforce factory-MAC-before-interface/DHCP ordering, CRNG-before-token/listener ordering, and the absence of an MTD write path. The existing token rejection/acceptance and native PTY-backed Telnet shell regression remains intact.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, `CONFIG_FEATURE_IFCONFIG_HW=y`, and the `dd`, `hexdump`, and `sed` applets, then packages both helpers into one initramfs. It covers valid and invalid factory NVMEM values; real procfs under native same-config BusyBox ash; newline-free, threshold, above-threshold, wait-then-ready, nonnumeric, empty, and missing entropy sources; packed ordering and no-flash assertions; and the PTY-backed token shell regression.
 
-Use only [successful run 48367229419](https://github.com/fantuz/NSLU2-revival/actions/runs/48367229419) and [artifact 16313664231](https://github.com/fantuz/NSLU2-revival/actions/runs/48367229419/artifacts/16313664231) for the factory-MAC/CRNG candidate. CI and an independent artifact download produced the same checksums:
+Do not use the first hardware-trial artifact from run 48367229419. It is retained only as rejected evidence, and its old checksums are intentionally omitted.
+
+Use only [successful corrected run 48377739197](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197) and [artifact 16320423392](https://github.com/fantuz/NSLU2-revival/actions/runs/48377739197/artifacts/16320423392). The 4,344,128-byte ZIP has SHA-256 `85ab8c74a9cb4edc4d6b81c170c243b7ddaef85dfac911c8c0ce366dc7c3518e`. CI and an independent extraction produced the same image values:
 
 | RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
 | --- | --- | --- | --- | --- |
-| `nslu2-network-initramfs.cpio` | `0x01d00000` | 313,472 bytes (`0x0004c880`) | `57f3d5c3419d9f74adb7951aec9a1574c84eb1cd6ebc0ba412d748369ead6319` | `1657142241 313472` |
-| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `e9a792eedee1024794e2bef4877e8fa72f55d163fc39a90c27085423724cc19c` | `4233282661 3141223` |
+| `nslu2-network-initramfs.cpio` | `0x01d00000` | 313,696 bytes (`0x0004c960`) | `4fedda98638cf83fe274295aae4edc6c981a15fa68dd2317df045129f61c80cb` | `1400091319 313696` |
+| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `d68bc87f154933f539aca3986a509b374a7d52607204b3694b903b8d36c3c067` | `512989760 3141223` |
 
 From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download 48367229419 -R fantuz/NSLU2-revival \
+gh run download 48377739197 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
-printf '%s  %s\n' 57f3d5c3419d9f74adb7951aec9a1574c84eb1cd6ebc0ba412d748369ead6319 nslu2-network-initramfs.cpio | sha256sum -c -
-printf '%s  %s\n' e9a792eedee1024794e2bef4877e8fa72f55d163fc39a90c27085423724cc19c nslu2-network-kernel.bin | sha256sum -c -
+printf '%s  %s\n' 4fedda98638cf83fe274295aae4edc6c981a15fa68dd2317df045129f61c80cb nslu2-network-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' d68bc87f154933f539aca3986a509b374a7d52607204b3694b903b8d36c3c067 nslu2-network-kernel.bin | sha256sum -c -
 cat posix-cksum.txt
 cat manifest.txt
 ```
 
-Both `sha256sum` checks must say `OK`. Compare the printed POSIX values and lengths to the table and to RedBoot's `cksum` after TFTP. Copy only the two named RAM files to the existing TFTP directory:
+Both SHA-256 checks must say `OK`. Compare the printed POSIX values and lengths to the table and to RedBoot's `cksum` after TFTP. Copy only the two named RAM files to the existing TFTP directory:
 
 ```sh
 sudo install -m 0644 nslu2-network-initramfs.cpio /srv/tftp/
@@ -131,7 +133,7 @@ Start the working Ethernet RedBoot catch helper on the Linux host before powerin
 
 ```text
 load -r -b 0x01d00000 -h 192.168.0.2 nslu2-network-initramfs.cpio
-cksum -b 0x01d00000 -l 0x0004c880
+cksum -b 0x01d00000 -l 0x0004c960
 load -r -b 0x01000000 -h 192.168.0.2 nslu2-network-kernel.bin
 cksum -b 0x01000000 -l 0x002fee67
 exec 0x01000000
@@ -140,8 +142,8 @@ exec 0x01000000
 The two checksum commands must return these exact decimal checksum/length pairs:
 
 ```text
-POSIX cksum = 1657142241 313472
-POSIX cksum = 4233282661 3141223
+POSIX cksum = 1400091319 313696
+POSIX cksum = 512989760 3141223
 ```
 
 Proceed to `exec` only after both pairs match. The kernel should print Linux 6.12.33 and then:
@@ -173,4 +175,6 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-The accepted baseline has proved RAM userspace, devpts/ptmx, NPE-B, 100 Mb/s full-duplex link, authoritative router DHCP, the TCP listener, token acceptance, and an interactive shell on one NSLU2. It also exposed two fleet blockers: a random Linux MAC and token generation before CRNG initialization. The factory-MAC/CRNG candidate is comprehensively checked offline but has not yet been booted on hardware. Its first acceptance run must prove the factory MAC through sysfs before DHCP, wait for the CRNG-ready marker, then repeat the shell checks. Telnet remains clear text and is allowed only on a trusted diagnostic LAN. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1`.
+Hardware has proved RAM userspace, devpts/PTMX, NPE-B, 100 Mb/s full-duplex link, authoritative router DHCP, the token gate, and an interactive shell. The new hardware trial additionally proved read-only factory-MAC recovery, application, sysfs verification, and DHCP ordering. The first CRNG reader artifact is rejected; corrected run 48377739197 has passed real-procfs and fail-closed CI but still needs one hardware boot through `NSLU2_NET_CRNG_READY`, listener startup, and accepted login.
+
+Telnet remains clear text and is allowed only on a trusted diagnostic LAN. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1`. This procedure writes no NSLU2 flash and mounts no USB filesystem.
