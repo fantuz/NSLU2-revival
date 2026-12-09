@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The serial-v2 RAM image reached `NSLU2_SERIAL_READY_V2`, but the PuTTY capture then showed blank received lines and no usable input. A serial shell has **not** been established. This separate probe uses the same published Linux 6.12.33 kernel with a new RAM-only BusyBox root filesystem. It attempts DHCP, falls back to a static address, and starts a short-lived diagnostic Telnet shell. A CI build and a board trial are required before calling it working.
+**Status (2026-12-09):** The serial-v2 RAM image reached `NSLU2_SERIAL_READY_V2`, but the PuTTY capture then showed blank received lines and no usable input. A serial shell has **not** been established. This separate probe uses the same published Linux 6.12.33 kernel with a new RAM-only BusyBox root filesystem. It attempts DHCP, falls back to a static address, and starts a short-lived diagnostic Telnet shell. The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541) passed; a board trial is still required before calling the network path working.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -20,16 +20,23 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its artifact is named `nslu2-dhcp-network-ram-probe`. Use a **completed, successful** workflow run; a failed run's partial artifact is not bootable.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox, checks applets with QEMU, compares the cpio NPE-B byte-for-byte with the source archive, verifies the cpio device node, and saves SHA-256 plus POSIX checksums. Its [successful artifact](https://github.com/fantuz/NSLU2-revival/actions/runs/48224277541/artifacts/16245969137) is named `nslu2-dhcp-network-ram-probe`. Run 48224060597 failed before image packing; its partial artifact is not bootable.
 
-From the Linux repository clone, replace `RUN_ID` with that successful run:
+| RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
+| --- | --- | --- | --- | --- |
+| `nslu2-network-initramfs.cpio` | `0x01d00000` | 260,588 bytes (`0x0003f9ec`) | `c72d3b0dc97a2cd4479ff55c3e5e5f4238bcbda1b2ce998426f1ba52bff00fdc` | `616222163 260588` |
+| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `ae790e793038b30bfd6a2b72333d01ffbb3631ebb628c2935dbd17e8f8a883c0` | `2270427821 3141223` |
+
+From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download RUN_ID -R fantuz/NSLU2-revival \
+gh run download 48224277541 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
+printf '%s  %s\n' c72d3b0dc97a2cd4479ff55c3e5e5f4238bcbda1b2ce998426f1ba52bff00fdc nslu2-network-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' ae790e793038b30bfd6a2b72333d01ffbb3631ebb628c2935dbd17e8f8a883c0 nslu2-network-kernel.bin | sha256sum -c -
 cat posix-cksum.txt
 cat manifest.txt
 ```
@@ -45,13 +52,13 @@ sudo install -m 0644 nslu2-network-kernel.bin /srv/tftp/
 
 Power off before changing wires. For this trial, use **receive-only serial**: NSLU2 J2 pin 3 to the 3.3 V USB-UART adapter RX, J2 pin 4 to adapter GND. Keep adapter TX and VCC disconnected. PuTTY: 115200, 8N1, flow control **None**, and **Session → Logging → All session output** to a new file. Do not type in PuTTY.
 
-Start the working Ethernet RedBoot catch helper on the Linux host before powering on the NSLU2. At its `console>` prompt, load the cpio first, then the kernel. Use the exact hexadecimal file lengths from the successful CI manifest:
+Start the working Ethernet RedBoot catch helper on the Linux host before powering on the NSLU2. At its `console>` prompt, load the cpio first, then the kernel. The exact hexadecimal lengths from the successful CI manifest are included:
 
 ```text
 load -r -b 0x01d00000 -h 192.168.0.2 nslu2-network-initramfs.cpio
-cksum -b 0x01d00000 -l 0xCPIO_LENGTH
+cksum -b 0x01d00000 -l 0x0003f9ec
 load -r -b 0x01000000 -h 192.168.0.2 nslu2-network-kernel.bin
-cksum -b 0x01000000 -l 0xKERNEL_LENGTH
+cksum -b 0x01000000 -l 0x002fee67
 exec 0x01000000
 ```
 
