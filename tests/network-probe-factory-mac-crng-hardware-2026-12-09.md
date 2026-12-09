@@ -1,6 +1,6 @@
 # Factory-MAC and CRNG-gate hardware trial — 2026-12-09
 
-**Status:** the factory-identity and DHCP stages passed on physical hardware. The first CRNG-gated artifact then failed closed because its shell reader mishandled the numeric procfs attribute. That artifact is hardware-rejected and superseded. A corrected artifact is green offline; its hardware retest remains pending.
+**Status:** corrected run 48377739197 artifact 16320423392 passed the complete RAM-only hardware gate on 2026-12-10. The NSLU2 restored its factory MAC before DHCP, waited for CRNG readiness, created the token and listener only afterward, and accepted an interactive PTY-backed shell. The earlier artifact remains hardware-rejected and superseded.
 
 ## Artifact disposition
 
@@ -64,6 +64,63 @@ The downloaded artifact archive is 4,344,128 bytes with SHA-256 `85ab8c74a9cb4ed
 | `nslu2-network-initramfs.cpio` | 313,696 / `0x0004c960` | `4fedda98638cf83fe274295aae4edc6c981a15fa68dd2317df045129f61c80cb` | `1400091319 313696` | `0x01d00000` |
 | `nslu2-network-kernel.bin` | 3,141,223 / `0x002fee67` | `d68bc87f154933f539aca3986a509b374a7d52607204b3694b903b8d36c3c067` | `512989760 3141223` | `0x01000000` |
 
+## Corrected hardware acceptance — 2026-12-10
+
+The corrected artifact completed two physical boots on Unit A. The first began with empty USB ports and later enumerated the expendable key by hotplug; the second booted with the same key already attached. Both remained RAM-rooted and made no flash write.
+
+The sanitized serial order was:
+
+```text
+NSLU2_NET_FACTORY_MAC_READ: 00:14:bf:62:ce:c2
+NSLU2_NET_FACTORY_MAC_APPLIED: 00:14:bf:62:ce:c2
+NPE-B: firmware functionality 0x2, revision 0x2:1
+eth0: link up, speed 100 Mb/s, full duplex
+NSLU2_NET_DHCP_BOUND: ip=192.168.2.177 subnet=255.255.255.0 router=192.168.2.1
+NSLU2_NET_DHCP_OK: 192.168.2.177
+NSLU2_NET_MAC:
+00:14:bf:62:ce:c2
+NSLU2_NET_CRNG_WAIT: entropy=0
+... monotonically increasing wait markers ...
+NSLU2_NET_CRNG_WAIT: entropy=252
+random: crng init done
+NSLU2_NET_CRNG_READY: entropy=256
+NSLU2_NET_TOKEN: <redacted>
+NSLU2_NET_LISTENING: 192.168.2.177:2323
+NSLU2_NET_LOGIN_ACCEPTED
+```
+
+CRNG initialization occurred at approximately 253.9 seconds on one boot and 243.6 seconds on the boot with USB already attached. No `NSLU2_NET_CRNG_FATAL` marker occurred. The token and listener appeared only after `NSLU2_NET_CRNG_READY`, and subsequent heartbeats continued to report the listener alive.
+
+The accepted BusyBox shell proved:
+
+- Linux 6.12.33 on ARMv5TE big-endian;
+- factory MAC `00:14:bf:62:ce:c2` still present on `eth0`;
+- address `192.168.2.177/24` and default route through `192.168.2.1`;
+- entropy availability `256`;
+- working `/dev/ptmx` and devpts with `gid=5,mode=620,ptmxmode=666`;
+- `MemAvailable: 16584 kB`; and
+- `NSLU2_M2_SHELL_OK` from the interactive shell.
+
+`mount` listed only RAM `rootfs`, proc, sysfs, and devpts. No USB filesystem or flash partition was mounted. The full local logs contain boot-local tokens and are not published; every token in this record is replaced with `<redacted>`.
+
+### Additional USB enumeration evidence
+
+The expendable SanDisk Cruzer Blade enumerated successfully both after hotplug and when present at boot:
+
+```text
+Direct-Access     SanDisk  Cruzer Blade
+[sda] 15630336 512-byte logical blocks: (8.00 GB/7.45 GiB)
+sda: sda1
+/sys/class/block/sda/dev = 8:0
+/sys/class/block/sda/sda1/dev = 8:1
+```
+
+There were no USB resets, disconnects, I/O errors, OOM events, or reboots. `/dev/sda` and `/dev/sda1` were intentionally absent because this minimal initramfs has neither devtmpfs nor static block nodes. The attempted mount therefore failed before opening the filesystem and made no persistent write. A dedicated inspection initramfs must provide explicit block nodes and mount only with `ro,noload`.
+
+The exact USB serial was not exposed in this minimal transcript and remains an identity check for the inspection image. The non-blocking `NPE-A` reset timeout does not affect Ethernet, which uses the working NPE-B path. RX drops observed in the interactive session are tracked for later soak testing but did not break this gate.
+
+The artifact archive and extracted files were independently verified before the trial. The sanitized runtime packet does not include the separate RedBoot console transcript; the published SHA-256 and POSIX checksum pairs below remain mandatory for every repeat run.
+
 ## Exact hardware retest
 
 Keep both USB ports empty. Use receive-only 3.3 V serial, keep adapter TX and VCC disconnected, and make no flash command. After downloading and verifying only the corrected artifact, load it at RedBoot:
@@ -93,4 +150,4 @@ Acceptance requires this order:
 6. token and listener markers only after readiness
 7. one `NSLU2_NET_LOGIN_ACCEPTED` session and usable shell
 
-Expect the CRNG wait to last roughly four minutes on the observed unit. Preserve the serial log, but redact the boot-local token before publication. Any CRNG fatal marker rejects the corrected candidate. PR #26 must remain unmerged until this retest passes.
+Expect the CRNG wait to last roughly four minutes on the observed unit. Preserve the serial log, but redact the boot-local token before publication. Any CRNG fatal marker rejects a repeat run. The 2026-12-10 corrected retest passed every runtime acceptance condition, so PR #26 is hardware-accepted.
