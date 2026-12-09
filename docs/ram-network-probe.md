@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The serial-v2 RAM image reached `NSLU2_SERIAL_READY_V2`, but the PuTTY capture then showed blank received lines and no usable input. A serial shell has **not** been established. This separate probe uses the same published Linux 6.12.33 kernel with a new RAM-only BusyBox root filesystem. It attempts DHCP, falls back to a static address, and starts a short-lived diagnostic Telnet shell. The [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966) passed; a board trial is still required before calling the network path working.
+**Status (2026-12-09):** The first hardware run booted Linux 6.12.33 and repeatedly printed `NSLU2_NET_HEARTBEAT: 192.168.0.77`. This proves that the RAM userspace stayed alive and selected the static fallback after the DHCP attempt. The PuTTY log lost the intervening one-shot token and listener lines, so host ping, TCP port 2323, and token-gated shell access remain pending; the network path is not yet fully qualified. The hardened probe now repeats the boot-local token and live listener state in every serial heartbeat.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -16,7 +16,7 @@ RedBoot still uses `192.168.0.1`; the Linux TFTP host remains `192.168.0.2`. Aft
 
 If no DHCP lease arrives, the image assigns `192.168.0.77/24`. The Linux host at `192.168.0.2` can then reach it. The serial output shows `NSLU2_NET_STATIC_FALLBACK` and a kernel diagnostic excerpt. There is no default gateway in fallback mode.
 
-Telnet listens on the selected IP, port `2323`. A fresh token generated from the kernel random UUID source is printed as `NSLU2_NET_TOKEN` on **serial output** and saved in RAM for the login script. Enter that token at the Telnet prompt. Keep the PuTTY log because the token may scroll off screen. Telnet sends the token and commands in clear text; run this only on a trusted local network, and power off the RAM probe after the trial.
+Telnet listens on the selected IP, port `2323`. A fresh token generated from the kernel random UUID source is printed as `NSLU2_NET_TOKEN` on **serial output** and saved in RAM for the login script. Every later heartbeat repeats that same boot-local token together with the listener's current process state, so a dropped one-shot serial line no longer forces an immediate reboot. The token is never emitted by a network service; enter it only at the Telnet prompt. Telnet still sends the token and commands in clear text, so run this only on a trusted local network and power off the RAM probe after the trial.
 
 ## Build and download
 
@@ -73,7 +73,7 @@ NSLU2_NET_TOKEN: ...
 NSLU2_NET_LISTENING: ...:2323
 ```
 
-The console also labels the eth0 MAC address, carrier, and operstate. `NSLU2_NET_HEARTBEAT` repeats about every 30 seconds while PID 1 remains alive. If `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success.
+The console also labels the eth0 MAC address, carrier, and operstate. A recovery line repeats about every 30 seconds while PID 1 remains alive: `NSLU2_NET_HEARTBEAT: IP listener=listening|dead port=2323 token=UUID`. This line is serial-only. If `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success.
 
 On a host that can reach the serial-reported Linux IP:
 
@@ -87,4 +87,4 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-The CI checks source hashes, binary architecture, applets, cpio layout, and RAM address bounds. It cannot prove the board's PHY link, DHCP reply, NPE firmware startup, PTY mount, or Telnet login. Those require this first hardware trial. The fallback address is usable only from a host on `192.168.0.0/24`. If DHCP succeeds, use the serial-reported lease instead of RedBoot's old `192.168.0.1` address.
+The CI checks source hashes, binary architecture, applets, cpio layout, and RAM address bounds. The first hardware run proved the RAM userspace and static-fallback heartbeat on the board, but it did not preserve the earlier NPE/PTY/listener markers. Host ping, TCP port 2323, and token-gated Telnet still require observation before the network path is accepted. The fallback address is usable only from a host on `192.168.0.0/24`. If DHCP succeeds, use the serial-reported lease instead of RedBoot's old `192.168.0.1` address.
