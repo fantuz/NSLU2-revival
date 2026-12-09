@@ -1,6 +1,6 @@
 # NSLU2 DHCP RAM network probe
 
-**Status (2026-12-09):** The first hardware run booted Linux 6.12.33, reached static fallback, passed ping and TCP 2323, then exposed a missing-devpts PTY defect. The PTY-corrected probe has now succeeded on hardware: devpts and `/dev/ptmx -> pts/ptmx` were present, NPE-B loaded, `eth0` linked at 100 Mb/s full duplex, router DHCP assigned `192.168.2.106/24`, and the probe reported a listener on `192.168.2.106:2323`. The boot-local token value is intentionally absent from the repository, and token-gated board login is still pending. On this same unit Linux reported `96:9b:b5:12:76:19`, not RedBoot's `00:14:bf:62:ce:c2`; the MAC discrepancy remains unresolved.
+**Status (2026-12-09):** The PTY-corrected baseline has now passed end to end on one physical NSLU2: Linux 6.12.33 reached router DHCP, `NSLU2_NET_LOGIN_ACCEPTED` appeared, and the interactive BusyBox shell returned the expected kernel, route, memory, and command-line data. The boot-local token value is intentionally absent from the repository. That accepted baseline still used random locally administered MAC `96:9b:b5:12:76:19` instead of RedBoot factory MAC `00:14:bf:62:ce:c2`, and its listener started before `random: crng init done` at about 251.7 seconds. [Hardware acceptance evidence](../tests/network-probe-hardware-acceptance-2026-12-09.md) therefore treats it as a trusted-LAN proof, not a fleet-safe image. The next RAM-only candidate in [PR #26](https://github.com/fantuz/NSLU2-revival/pull/26) restores the validated factory MAC before DHCP and gates token/listener startup on CRNG readiness. Its offline CI passed; hardware acceptance is pending.
 
 Neither TFTP file is a flash image. Do not use RedBoot `fis erase`, `fis write`, `upgrade`, or any other flash command. Leave both USB ports empty for the first trial. Keep the original Debian USB device aside.
 
@@ -10,11 +10,19 @@ The NSLU2 device tree enables Ethernet on **NPE-B**. Linux's ixp4xx Ethernet dri
 
 The published kernel has `CONFIG_UNIX98_PTYS=y` but no devtmpfs. The corrected root filesystem therefore carries `/dev/ptmx -> pts/ptmx` and `/dev/pts`; `/init` mounts devpts with `gid=5,mode=620,ptmxmode=0666` before starting Telnet. BusyBox is built with `CONFIG_FEATURE_DEVPTS=y`. CI starts Telnet on a real devpts mount, supplies the token, and executes a shell marker through the allocated PTY. `/init` never waits for serial input.
 
+## Factory identity and random-readiness gate
+
+The candidate uses the kernel's root-only, read-only MTD NVMEM sysfs provider. Before the first `eth0` up or DHCP operation, it finds the partition whose `/sys/class/mtd/mtd*/name` is exactly `RedBoot`, then reads exactly six bytes from relative offset `0x3ffb0` through `/sys/bus/nvmem/devices/mtdX/nvmem`. It never opens `/dev/mtd*`, supplies no `dd of=` target, and contains no flash write path.
+
+The parser requires exactly 12 lowercase hexadecimal characters after conversion, rejects all-zero, all-`ff`, and multicast addresses, formats the remaining value as a MAC address, and passes it to `ifconfig eth0 hw ether` while the interface is down. `/init` then compares `/sys/class/net/eth0/address` byte-for-byte with the expected value. Only the verified path may bring `eth0` up and start DHCP. Any missing partition, short read, invalid value, assignment error, or verification mismatch emits `NSLU2_NET_FACTORY_MAC_FATAL` and remains in a serial heartbeat loop with DHCP and Telnet disabled.
+
+After networking is configured, `/sbin/wait-crng` validates that `/proc/sys/kernel/random/entropy_avail` is numeric and waits until it is at least 256. While waiting it prints `NSLU2_NET_CRNG_WAIT: entropy=...`; on success it prints `NSLU2_NET_CRNG_READY`. Only then does PID 1 read a random UUID, save the boot-local token in RAM, and start Telnet. A missing or malformed readiness source emits `NSLU2_NET_CRNG_FATAL` and leaves the listener disabled. This deliberately permits a several-minute wait on the present hardware.
+
 ## Network and token
 
 ### Recommended home-LAN topology
 
-The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service. A reservation is optional and should be used only after the MAC Linux actually presents has been identified and shown stable across boots. In the corrected hardware run, Linux used locally administered `96:9b:b5:12:76:19` while RedBoot on the same unit reported `00:14:bf:62:ce:c2`; do not assume the RedBoot address is the DHCP-client address. The Linux address's stability has not yet been established, so the current procedure relies on the router-assigned lease and does not require a reservation.
+The RAM probe is a DHCP **client**, not a DHCP server. On the normal home LAN, keep the router as the only authoritative DHCP service. The accepted baseline used locally administered `96:9b:b5:12:76:19` while RedBoot on the same unit reported `00:14:bf:62:ce:c2`. The PR #26 candidate is designed to present the factory value before DHCP and to stop before DHCP if it cannot prove that value. Do not create a router reservation until hardware prints `NSLU2_NET_FACTORY_MAC_APPLIED`, the printed address equals the unit's RedBoot MAC, and the same identity survives repeated cold boots.
 
 RedBoot and the booted Linux system can use different subnets on the same Ethernet segment:
 
@@ -40,13 +48,13 @@ If `ip addr add` reports that the address already exists, inspect the displayed 
 
 Bind TFTP specifically to `192.168.0.2:69`, not `0.0.0.0:69` or `[::]:69`, and verify that exact local address with the `ss` command above. Nothing on the Linux host may listen on UDP port 67 while this interface is attached to the home LAN. A `dnsmasq` instance used only for TFTP must have no `dhcp-range`; the existing standalone `in.tftpd --listen --address 192.168.0.2:69 --secure /srv/tftp` setup is simpler. Do not proceed unless `ss` shows the specific TFTP bind and no UDP-port-67 listener.
 
-The `192.168.0.77/24` address is a deliberate last-resort recovery address, not the intended service address. It remains reachable from the TFTP host if router DHCP fails. It has no gateway, and only one NSLU2 should use that fallback on a segment at a time. The current artifact does not parse network settings from the kernel command line, so let the router assign the lease for this test rather than relying on RedBoot `exec -c`. A reservation remains optional after the Linux MAC is shown to be stable.
+After a factory MAC has been read, applied, and verified, the `192.168.0.77/24` address is a deliberate last-resort recovery address, not the intended service address. It remains reachable from the TFTP host if router DHCP fails. It has no gateway, and only one NSLU2 should use that fallback on a segment at a time. The current artifact does not parse network settings from the kernel command line, so let the router assign the lease for this test rather than relying on RedBoot `exec -c`. A reservation remains optional after the Linux MAC is shown to be stable.
 
 RedBoot still uses `192.168.0.1`; the Linux TFTP host remains `192.168.0.2`. After `exec 0x01000000`, this image first tries DHCP on `eth0` for at most 20 seconds. On a home network with DHCP, expect a lease in `192.168.2.0/24`. The serial output shows `NSLU2_NET_DHCP_BOUND` and `NSLU2_NET_DHCP_OK` with the exact IP. The one-shot diagnostic client exits after acquiring its lease and does not renew it.
 
 If no DHCP lease arrives, the image assigns `192.168.0.77/24`. The Linux host at `192.168.0.2` can then reach it. The serial output shows `NSLU2_NET_STATIC_FALLBACK` and a kernel diagnostic excerpt. There is no default gateway in fallback mode.
 
-Telnet listens on the selected IP, port `2323`. A fresh token generated from the kernel random UUID source is printed as `NSLU2_NET_TOKEN` on **serial output** and saved in RAM for the login script. Every later heartbeat repeats that same boot-local token together with the listener's current process state, so a dropped one-shot serial line no longer forces an immediate reboot. The token is never emitted by a network service; enter it only at the Telnet prompt. Telnet still sends the token and commands in clear text, so run this only on a trusted local network and power off the RAM probe after the trial.
+Telnet listens on the selected IP, port `2323`, but the candidate does not create the token or listener until `NSLU2_NET_CRNG_READY`. A fresh token from the kernel random UUID source is then printed as `NSLU2_NET_TOKEN` on **serial output** and saved in RAM for the login script. Every later heartbeat repeats that same boot-local token together with the listener's current process state, so a dropped one-shot serial line no longer forces an immediate reboot. The token is never emitted by a network service; enter it only at the Telnet prompt. Telnet still sends the token and commands in clear text, so this remains limited to an isolated or trusted local diagnostic network and must not be treated as production authentication.
 
 ### Immediate DHCP and PTY acceptance test
 
@@ -60,8 +68,8 @@ Telnet listens on the selected IP, port `2323`. A fresh token generated from the
    ```
 
 5. Load the checksum-verified RAM pair and use plain `exec 0x01000000`.
-6. Expect DHCP DISCOVER/OFFER/REQUEST/ACK in the capture and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: <router-assigned address>` on serial. The corrected hardware run received the leased address `192.168.2.106`; another valid lease may differ.
-7. Ping the reported lease, test TCP 2323, paste the repeated serial token into Telnet, and record:
+6. First expect `NSLU2_NET_FACTORY_MAC_READ` and `NSLU2_NET_FACTORY_MAC_APPLIED`, with the applied address equal to this unit's RedBoot MAC. Only then expect DHCP DISCOVER/OFFER/REQUEST/ACK and `NSLU2_NET_DHCP_BOUND` plus `NSLU2_NET_DHCP_OK: <router-assigned address>`. The accepted baseline received `192.168.2.106`; another valid lease may differ.
+7. Wait through any `NSLU2_NET_CRNG_WAIT` lines. Do not connect until `NSLU2_NET_CRNG_READY`, `NSLU2_NET_TOKEN`, and `NSLU2_NET_LISTENING` appear. Then ping the lease, test TCP 2323, paste the serial token into Telnet, and record:
 
    ```sh
    uname -a
@@ -85,28 +93,30 @@ Do not remove a pre-existing address that is part of the host's normal recovery 
 
 ## Build and download
 
-The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the exact published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, checks its applets under QEMU, and tests the complete token-gated Telnet/PTY session with a native BusyBox twin built from the same source and configuration. It also compares NPE-B byte-for-byte, verifies the `/dev/ptmx` symlink and devpts mount options, checks RAM bounds, and saves SHA-256 plus POSIX checksums. Use only [successful run 48306006015](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015) and [artifact 16285740900](https://github.com/fantuz/NSLU2-revival/actions/runs/48306006015/artifacts/16285740900). Runs 48231094105 and 48225503966 are superseded because their BusyBox lacked devpts PTY support.
+The [network workflow](../.github/workflows/build-network-ram-probe.yml) downloads and verifies the published kernel/rootfs pair, compiles static ARM big-endian BusyBox with `CONFIG_FEATURE_DEVPTS=y`, `CONFIG_FEATURE_IFCONFIG_HW=y`, and the `dd`, `hexdump`, and `sed` applets, then packages the two new helpers into the same initramfs. It runs the factory parser under QEMU against a fake regular NVMEM file and covers valid, all-zero, all-`ff`, multicast, short, and missing-RedBoot cases. Separate QEMU checks cover CRNG ready, above-threshold, wait-then-ready, and invalid-source paths. Packed-rootfs assertions enforce factory-MAC-before-interface/DHCP ordering, CRNG-before-token/listener ordering, and the absence of an MTD write path. The existing token rejection/acceptance and native PTY-backed Telnet shell regression remains intact.
+
+Use only [successful run 48367229419](https://github.com/fantuz/NSLU2-revival/actions/runs/48367229419) and [artifact 16313664231](https://github.com/fantuz/NSLU2-revival/actions/runs/48367229419/artifacts/16313664231) for the factory-MAC/CRNG candidate. CI and an independent artifact download produced the same checksums:
 
 | RAM file | Load address | Length | SHA-256 | POSIX `cksum` |
 | --- | --- | --- | --- | --- |
-| `nslu2-network-initramfs.cpio` | `0x01d00000` | 262,308 bytes (`0x000400a4`) | `27c04278465cf14fc32db7a9b22d17c24b293a7012abca0458c44073c3f7d4ab` | `1694371532 262308` |
-| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `0677e95938da5fd81681df5b820b6ab2a9527e3989cd803725a690d4d2c636b8` | `3324092657 3141223` |
+| `nslu2-network-initramfs.cpio` | `0x01d00000` | 313,472 bytes (`0x0004c880`) | `57f3d5c3419d9f74adb7951aec9a1574c84eb1cd6ebc0ba412d748369ead6319` | `1657142241 313472` |
+| `nslu2-network-kernel.bin` | `0x01000000` | 3,141,223 bytes (`0x002fee67`) | `e9a792eedee1024794e2bef4877e8fa72f55d163fc39a90c27085423724cc19c` | `4233282661 3141223` |
 
 From the Linux repository clone:
 
 ```sh
 mkdir -p out/network-trial
-gh run download 48306006015 -R fantuz/NSLU2-revival \
+gh run download 48367229419 -R fantuz/NSLU2-revival \
   -n nslu2-dhcp-network-ram-probe -D out/network-trial
 cd out/network-trial/network-probe
 sha256sum -c sha256.txt
-printf '%s  %s\n' 27c04278465cf14fc32db7a9b22d17c24b293a7012abca0458c44073c3f7d4ab nslu2-network-initramfs.cpio | sha256sum -c -
-printf '%s  %s\n' 0677e95938da5fd81681df5b820b6ab2a9527e3989cd803725a690d4d2c636b8 nslu2-network-kernel.bin | sha256sum -c -
+printf '%s  %s\n' 57f3d5c3419d9f74adb7951aec9a1574c84eb1cd6ebc0ba412d748369ead6319 nslu2-network-initramfs.cpio | sha256sum -c -
+printf '%s  %s\n' e9a792eedee1024794e2bef4877e8fa72f55d163fc39a90c27085423724cc19c nslu2-network-kernel.bin | sha256sum -c -
 cat posix-cksum.txt
 cat manifest.txt
 ```
 
-Both `sha256sum` checks must say `OK`. Compare the printed POSIX checksum values and file lengths to the successful CI log and to RedBoot's `cksum` after TFTP. Copy only the two named RAM files to the existing TFTP directory:
+Both `sha256sum` checks must say `OK`. Compare the printed POSIX values and lengths to the table and to RedBoot's `cksum` after TFTP. Copy only the two named RAM files to the existing TFTP directory:
 
 ```sh
 sudo install -m 0644 nslu2-network-initramfs.cpio /srv/tftp/
@@ -121,24 +131,35 @@ Start the working Ethernet RedBoot catch helper on the Linux host before powerin
 
 ```text
 load -r -b 0x01d00000 -h 192.168.0.2 nslu2-network-initramfs.cpio
-cksum -b 0x01d00000 -l 0x000400a4
+cksum -b 0x01d00000 -l 0x0004c880
 load -r -b 0x01000000 -h 192.168.0.2 nslu2-network-kernel.bin
 cksum -b 0x01000000 -l 0x002fee67
 exec 0x01000000
 ```
 
-Proceed to `exec` only after both RedBoot POSIX checksums and lengths match the successful CI artifact. The kernel should print Linux 6.12.33 and then:
+The two checksum commands must return these exact decimal checksum/length pairs:
+
+```text
+POSIX cksum = 1657142241 313472
+POSIX cksum = 4233282661 3141223
+```
+
+Proceed to `exec` only after both pairs match. The kernel should print Linux 6.12.33 and then:
 
 ```text
 NSLU2_NET_INIT: RAM userspace reached; serial is output only
 NSLU2_NET_DEVPTS_OK
+NSLU2_NET_FACTORY_MAC_READ: ...
+NSLU2_NET_FACTORY_MAC_APPLIED: ...
 NSLU2_NET_ETH0_UP
 NSLU2_NET_DHCP_BOUND: ip=...  (or NSLU2_NET_STATIC_FALLBACK: 192.168.0.77/24)
+NSLU2_NET_CRNG_WAIT: entropy=...  (repeats until ready)
+NSLU2_NET_CRNG_READY: entropy=...
 NSLU2_NET_TOKEN: ...
 NSLU2_NET_LISTENING: ...:2323
 ```
 
-The console also labels the eth0 MAC address, carrier, and operstate. A recovery line repeats about every 30 seconds while PID 1 remains alive: `NSLU2_NET_HEARTBEAT: IP listener=listening|dead port=2323 token=UUID`. This line is serial-only. If `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success.
+The console also labels the eth0 MAC address, carrier, and operstate. A recovery line repeats about every 30 seconds while PID 1 remains alive: `NSLU2_NET_HEARTBEAT: IP listener=listening|dead port=2323 token=UUID`. This line is serial-only. If `NSLU2_NET_FACTORY_MAC_FATAL`, `NSLU2_NET_CRNG_FATAL`, `ETH0_FAILED`, `DEVPTS_FAILED`, `TOKEN_FAILED`, or `TELNET_FAILED` appears, preserve the complete PuTTY log and do not treat the probe as a success. A factory-MAC fatal marker means no DHCP request should follow.
 
 On a host that can reach the serial-reported Linux IP:
 
@@ -152,4 +173,4 @@ Enter the serial-reported token. The login script prints `NSLU2_NET_LOGIN_ACCEPT
 
 ## Limits
 
-The CI checks source hashes, binary architecture, applets, cpio layout, RAM address bounds, devpts layout, and a real token-gated PTY shell command. Corrected hardware has now proved RAM userspace, devpts/ptmx, NPE-B firmware startup, 100 Mb/s full-duplex link, router DHCP, and the TCP 2323 listener. A token-gated board login and shell command remain required before the network path is fully accepted. The Linux-versus-RedBoot MAC discrepancy is recorded but not diagnosed here. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1` address.
+The accepted baseline has proved RAM userspace, devpts/ptmx, NPE-B, 100 Mb/s full-duplex link, authoritative router DHCP, the TCP listener, token acceptance, and an interactive shell on one NSLU2. It also exposed two fleet blockers: a random Linux MAC and token generation before CRNG initialization. The factory-MAC/CRNG candidate is comprehensively checked offline but has not yet been booted on hardware. Its first acceptance run must prove the factory MAC through sysfs before DHCP, wait for the CRNG-ready marker, then repeat the shell checks. Telnet remains clear text and is allowed only on a trusted diagnostic LAN. The fallback address is usable only from a host on `192.168.0.0/24`; after DHCP succeeds, use the serial-reported lease instead of RedBoot's `192.168.0.1`.
