@@ -24,9 +24,10 @@ import time
 
 PROMPT = b"RedBoot>"
 BOOT_COUNTDOWN = b"== Executing boot script"
-# Keep an ARP/SYN handshake alive across the brief RedBoot startup window.
+# The OEM RedBoot has been observed replying to a SYN almost five seconds
+# after the host sent it. Keep the socket open long enough for that reply.
 # A refused connection still returns immediately and is retried below.
-CONNECT_TIMEOUT = 1.0
+CONNECT_TIMEOUT = 10.0
 RETRY_DELAY = 0.02
 INTERRUPT_INTERVAL = 0.1
 RECEIVE_TIMEOUT = 0.025
@@ -263,6 +264,7 @@ def receive_prompt(
 
 def catch(
     host: str, port: int, timeout: float, trace: TraceLog | None = None,
+    connect_timeout: float = CONNECT_TIMEOUT,
 ) -> tuple[socket.socket, TelnetFilter] | None:
     start = time.monotonic()
     deadline = start + timeout
@@ -278,7 +280,7 @@ def catch(
             connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             keep_connection = False
             try:
-                connection.settimeout(min(CONNECT_TIMEOUT, max(0.001, deadline - time.monotonic())))
+                connection.settimeout(min(connect_timeout, max(0.001, deadline - time.monotonic())))
                 attempts += 1
                 connect_started = time.monotonic()
                 try:
@@ -482,6 +484,10 @@ def main() -> int:
         help="seconds to wait, including repeated boot attempts (default: 90)",
     )
     parser.add_argument(
+        "--connect-timeout", type=float, default=CONNECT_TIMEOUT,
+        help=f"maximum seconds for each TCP handshake (default: {CONNECT_TIMEOUT:g})",
+    )
+    parser.add_argument(
         "--trace", action="store_true",
         help="write a unique local JSONL trace of connection timing and byte counts",
     )
@@ -490,8 +496,8 @@ def main() -> int:
         help="verify and use the caught RedBoot socket for direct commands",
     )
     args = parser.parse_args()
-    if not 1 <= args.port <= 65535 or args.timeout <= 0:
-        parser.error("--port must be 1..65535 and --timeout must be positive")
+    if not 1 <= args.port <= 65535 or args.timeout <= 0 or args.connect_timeout <= 0:
+        parser.error("--port must be 1..65535 and timeouts must be positive")
     try:
         trace = TraceLog.create() if args.trace else None
     except OSError as error:
@@ -502,7 +508,7 @@ def main() -> int:
             print(f"Trace file: {trace.path}", flush=True)
             trace.event("session_start", host=args.host, port=args.port,
                         timeout_s=args.timeout, expected_source=args.expect_source,
-                        connect_timeout_s=CONNECT_TIMEOUT, retry_delay_s=RETRY_DELAY,
+                        connect_timeout_s=args.connect_timeout, retry_delay_s=RETRY_DELAY,
                         console=args.console)
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route_probe:
@@ -528,7 +534,8 @@ def main() -> int:
         print("Leave the USB-UART adapter disconnected until RedBoot is halted on this unit.",
               flush=True)
         print(f"Waiting for {args.host}:{args.port}; power on the NSLU2 now.", flush=True)
-        result = catch(args.host, args.port, args.timeout, trace=trace)
+        result = catch(args.host, args.port, args.timeout, trace=trace,
+                       connect_timeout=args.connect_timeout)
         if result is None:
             return 1
         connection, telnet = result
@@ -553,4 +560,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
