@@ -196,7 +196,7 @@ case "$expected" in '') exit 1 ;; esac
 echo 'NSLU2 RAM diagnostic token (paste, then press Enter):'
 IFS= read -r entered || exit 1
 case "$entered" in
-  "$expected") exec /bin/sh -i ;;
+  "$expected") echo "NSLU2_NET_LOGIN_ACCEPTED"; exec /bin/sh -i ;;
   *) echo 'Denied'; exit 1 ;;
 esac
 EOF
