@@ -6,7 +6,7 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 
 | Milestone | Status on 2026-12-09 | Acceptance evidence |
 | --- | --- | --- |
-| **[M1 — Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10)** | Working-unit baseline complete; the other two units and serial input remain to inventory | OEM RedBoot 1.92 caught over Ethernet; TFTP RAM load checked; Linux 6.12.33 identifies the NSLU2 and executes BusyBox `/init` in RAM. The V2 marker was observed, but no reliable bidirectional serial shell. Flash remains untouched. |
+| **[M1 — Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10)** | Working-unit baseline complete; the other two units and serial input remain to inventory | OEM RedBoot 1.92 caught over Ethernet; TFTP RAM load checked; Linux 6.12.33 identifies the NSLU2 and executes BusyBox `/init` in RAM. The V2 marker was observed, but no reliable bidirectional serial shell. No flash write was made by this project. |
 | **[M2 — RAM DHCP/Telnet hardware](https://github.com/fantuz/NSLU2-revival/issues/11)** | Next hardware trial | Load the [corrected DHCP RAM probe](ram-network-probe.md), confirm both RedBoot checksums, NPE-B/eth0 startup, a DHCP lease or static fallback, and a token-gated Telnet shell. Save the receive-only serial log and host connection result. CI success alone does not close this milestone. |
 | **[M3 — USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12)** | Pending M2 or another control channel | Detect the expendable key, create or discover `/dev/sda1`, mount ext4 first for inspection, then run the published OpenWrt root filesystem. Record `/proc/mounts`, boot log, network address, and a repeated clean boot/shutdown. Keep the original Debian key aside. |
 | **[M4 — Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13)** | Pending a stable M2/M3 baseline | Reproduce a kernel from a recorded source commit and saved `.config`; change one group of options at a time; compare compressed size, decompressed Image, boot memory, Ethernet, USB, and ext4. Preserve the known-working RAM image. A different userspace such as Debian is a subsequent experiment on the fresh key. |
@@ -25,7 +25,7 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 - A conflict resolution must retain each PR's unique behavior or explicitly document why it was superseded. Rebuild and regenerate checksums whenever image bytes change. Historical checksums remain labeled with their original artifact.
 - After merging, verify each intended head commit is in `main` history and that unique files and behavior are present. Update this roadmap, [progress ledger](progress.md), and the relevant test record.
 - Distinguish **offline/CI pass**, **hardware observation**, and **working boot path**. A shell prompt, USB detection, or DHCP client configuration alone does not prove a mounted USB root or a usable network shell.
-- M1–M4 use RAM and expendable USB media, without flashing. M5 requires a separately reviewed image, a recovery plan, and explicit authorization. RedBoot and SysConf remain intact until then.
+- M1–M4 use RAM and expendable USB media, without flashing. M5 requires a separately reviewed image, a recovery plan, and explicit authorization. Do not modify RedBoot or SysConf during these milestones.
 
 ## Kernel-size direction
 
