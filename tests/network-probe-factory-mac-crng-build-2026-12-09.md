@@ -1,6 +1,6 @@
 # Factory-MAC and CRNG-gated RAM network probe build — 2026-12-09
 
-**Status:** factory-MAC restoration and DHCP passed on physical hardware. The first CRNG reader failed closed and its artifact is rejected. The corrected reader and expanded test matrix are green offline; one final hardware retest remains before merge.
+**Status:** factory-MAC restoration, DHCP, corrected CRNG waiting, post-readiness listener startup, and authenticated PTY shell all passed on physical hardware on 2026-12-10. The first CRNG-reader artifact remains rejected; corrected run 48377739197 artifact 16320423392 is the accepted RAM diagnostic.
 
 This is the next delta after the [first complete network-shell acceptance](network-probe-hardware-acceptance-2026-12-09.md). The accepted baseline proved router DHCP, the PTY-backed token gate, and an interactive BusyBox shell, but Linux used a random locally administered MAC and the listener started before the kernel reported CRNG initialization. The boot-local token is deliberately absent from every repository record.
 
@@ -67,15 +67,19 @@ The green job completed all of these checks:
 
 The target BusyBox and common initramfs retain the prior devpts/PTMX, NPE-B, DHCP, fallback, heartbeat, and token-gate fixes.
 
-## Hardware acceptance still required
+## Hardware acceptance — passed 2026-12-10
 
-PR #26 remains unmerged. The corrected artifact must now prove:
+The corrected artifact passed the complete gate on Unit A:
 
-- both exact RedBoot checksum/length pairs from the table;
-- the already-observed factory read/applied markers before DHCP;
-- one or more wait markers until approximately the observed 250-second initialization point;
-- `NSLU2_NET_CRNG_READY` with no fatal marker;
-- token and listener markers only after readiness; and
-- one accepted login and usable shell without publishing the token.
+- RedBoot factory MAC `00:14:bf:62:ce:c2` was read, applied, and verified before DHCP;
+- NPE-B linked at 100 Mb/s full duplex and router `192.168.2.1` leased `192.168.2.177/24`;
+- serial printed wait markers from entropy 0 through 252;
+- the kernel initialized CRNG after roughly four minutes and the helper printed `NSLU2_NET_CRNG_READY: entropy=256` with no fatal marker;
+- token and listener markers appeared only after readiness;
+- token authentication produced `NSLU2_NET_LOGIN_ACCEPTED` and a usable PTY-backed shell;
+- the shell retained the factory MAC, correct route, entropy 256, working devpts/PTMX, and 16,584 kB available memory; and
+- only RAM rootfs, proc, sysfs, and devpts were mounted.
 
-Telnet remains clear text and is restricted to a trusted diagnostic LAN. No experimental image may be written to NSLU2 flash during this acceptance run.
+The boot-local token is redacted from repository evidence. The same kernel also enumerated one expendable SanDisk disk as `sda` plus `sda1` (`8:0` and `8:1`) without USB errors; mounting was intentionally impossible because the diagnostic initramfs has no block nodes. That observation advances the next read-only USB-inspection gate but is not a writable-root test.
+
+Telnet remains clear text and is restricted to a trusted diagnostic LAN. No experimental image was written to NSLU2 flash.
