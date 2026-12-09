@@ -13,6 +13,17 @@ The CI job verified the published OpenWrt rootfs SHA-256 `f442b9d7e7f93c39aa7ad5
 
 The static BusyBox was 234,652 bytes and its compressed rootfs archive 137,068 bytes. The uncompressed cpio was 261,068 bytes, within its reserved 1 MiB RAM window. The builder's DHCP attempt has a 20-second `timeout`; a missing lease selects `192.168.0.77/24`. The Telnet listener uses a boot-local random token printed on the receive-only serial console. The login prompt uses the included `echo` applet; an earlier build's unavailable `printf` call was corrected before this artifact. The serial diagnostic now labels eth0 MAC, carrier, and operstate and prints dmesg on DHCP fallback. On the NSLU2, the kernel reached Linux 6.12.33 and the PuTTY log later captured repeated `NSLU2_NET_HEARTBEAT: 192.168.0.77` lines. That establishes a live RAM userspace and the selected static fallback. The serial capture omitted the one-shot token and listener lines between early kernel boot and the heartbeat; ping, TCP 2323, and a token-gated shell were not yet observed.
 
+## Hardened follow-up build
+
+[CI run 48231094105](https://github.com/fantuz/NSLU2-revival/actions/runs/48231094105) passed after changing the serial heartbeat to repeat the boot-local token and current Telnet process state. Its [artifact 16250406259](https://github.com/fantuz/NSLU2-revival/actions/runs/48231094105/artifacts/16250406259) remains RAM-only and keeps the same token gate; no credential is added to a network response.
+
+| Image | Size / RedBoot length | SHA-256 | POSIX `cksum` | Load address |
+| --- | --- | --- | --- | --- |
+| `nslu2-network-initramfs.cpio` | 261,956 / `0x0003ff44` | `97e1edf65ebb995514011f104d2c0ec97038c18d64824cda096e17d70a5fd0f4` | `527311030 261956` | `0x01d00000` |
+| `nslu2-network-kernel.bin` | 3,141,223 / `0x002fee67` | `63d76dbb0bb4248e031c51a96ab412390ddd14c28794181d2e26a11c37f47bfc` | `1445068274 3141223` | `0x01000000` |
+
+CI rebuilt the static big-endian BusyBox, exercised rejected and accepted tokens under QEMU, checked the exact recovery heartbeat source line in the packed cpio, revalidated NPE-B, and enforced the existing RAM bounds. This hardened artifact has not yet been booted on the NSLU2.
+
 ## Prior serial-v2 observation
 
 The previous serial-v2 trial reached `NSLU2_SERIAL_READY_V2`, then the PuTTY log showed repeated blank lines. The user could not obtain a shell through serial input. This result motivates the output-only serial channel in the network probe; it does not establish an electrical cause. No shell or network success is claimed for that trial.
