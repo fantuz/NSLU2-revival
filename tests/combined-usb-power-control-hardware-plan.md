@@ -1,7 +1,7 @@
 # Combined USB and power-control hardware validation
 
-**Status:** planned. Keep the NSLU2 powered off until a green, audited artifact
-has been published and the artifact table below has been completed.
+**Status:** ready for the first combined hardware run. Use only the green,
+post-merge artifact identified below.
 
 The preceding run does not establish the block-device read-only state: the unit
 was shut down before `blockdev --getro` could be recorded. No `poweroff` command
@@ -10,16 +10,17 @@ the hardened USB guard or the new power-control path.
 
 ## Artifact under test
 
-Complete this table from the accepted CI artifact before touching hardware.
-Never reuse sizes or checksums from an older build.
+This table pins the accepted CI artifact. Never reuse sizes or checksums from
+an older build.
 
 | Field | Accepted value |
 | --- | --- |
-| GitHub Actions `RUN_ID` | `48456912308` |
-| Artifact ID and ZIP SHA-256 | `16359122671`; `7988ae13f121b81a3b5228fe0396760af0f3f241d279afe0e4a2d6c46b61667e` |
-| Source commit | `34735eb96f79e39962c1d7e12aa40d530268de96` |
-| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `508de3521e87828c1f6b976f81deb2e79b950201fae0f64b046e8e545ed53801`; `3904251570 706500`; `706500`; `0x000ac7c4` |
-| Kernel SHA-256 / POSIX checksum / byte count / hex length | `48e9490ca731720a8dbe1282dd10a01a15744e50fa5025376507ec4f872afc5c`; `4151045073 3141223`; `3141223`; `0x002fee67` |
+| GitHub Actions `RUN_ID` | `48470806975` |
+| Artifact ID and ZIP SHA-256 | `16366460874`; `4f5e67b5f25f621f5620fb457a27142cc609222365505a49ab9d93bdf0d912ed` |
+| Artifact expiry | `2027-03-10` |
+| Source commit | `0db15361cca8b13c3c0c059c6e8f88fa9e3e0fec` |
+| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `73466593ab580ef70c85ac0fad7b2482e7164887e69d778a38cb1f8762a83ab6`; `3821786794 719656`; `719656`; `0x000afb28` |
+| Kernel SHA-256 / POSIX checksum / byte count / hex length | `fee3fa70e729de30479f1f75dbbb244a365c8231ec500dde1ab0dcca3013330b`; `103275987 3141223`; `3141223`; `0x002fee67` |
 
 The unpacked artifact must contain `manifest.json`, `manifest.txt`,
 `posix-cksum.txt`, `sha256.txt`,
@@ -30,8 +31,10 @@ must identify:
 - the Cruzer serial `4C530599950804111501`, label `NSLU2ROOT`, and UUID
   `832aa223-f21c-49bc-aa9a-d960e51333be`;
 - manual `halt`, `poweroff`, and `reboot` commands;
-- front power button GPIO 5 and hardware power-off GPIO 8; and
-- `rear_reset_button_touched: false`.
+- front power button GPIO 5 and hardware power-off GPIO 8;
+- `rear_reset_button_touched: false`; and
+- diagnostics schema version 2 with the expected-rootfs hash manifest at
+  `/etc/nslu2-expected-rootfs.sha256`.
 
 ## Safety and setup
 
@@ -84,8 +87,11 @@ port 2323 with the one-boot token printed on serial; never publish that token.
 
 The RAM suite is passive and automatic. It checks mounted pseudo-filesystems,
 device-tree identity, memory accounting, NPE firmware, factory MAC, Ethernet
-state and address, listener/button processes, CRNG readiness, USB root hubs,
-and records process, route, neighbour, socket, USB, RTC, and MTD metadata. A
+state, driver and address, loopback and the bound Telnet socket, CRNG readiness,
+the GPIO controller, the active button backend, the GPIO power-off binding,
+the exact PCI USB controllers and three root hubs, all four GPIO LEDs, SysConf
+and NVMEM metadata, and RTC metadata. Historical FIS-layout differences and a
+missing modular RTC driver are warnings rather than disk-test blockers. A
 failure must not close Telnet. After login, collect the complete report with:
 
 ```sh
@@ -109,10 +115,18 @@ The helper must emit these markers in order:
 
 ```text
 NSLU2_USB_ENUM_OK
+NSLU2_USB_PARTITION_MAP_OK
 NSLU2_USB_ID_OK
 NSLU2_USB_BLOCK_RO_OK
+NSLU2_USB_READ_SAMPLE_OK: bytes=8388608
 NSLU2_USB_MOUNT_RO_OK
+NSLU2_USB_MOUNT_POLICY_OK: options=<comma-separated-options>
+NSLU2_USB_NO_ORPHAN_WRITE_OK
+NSLU2_USB_KERNEL_ERRORS_OK
 NSLU2_USB_FILES_OK
+NSLU2_USB_NETWORK_CONFIG_OK
+NSLU2_USB_HASHES_OK
+NSLU2_USB_SPACE_OK: available_kib=<number>
 NSLU2_USB_UNMOUNT_OK
 NSLU2_USB_INSPECTION_COMPLETE
 NSLU2_TEST_PASS: disk.guarded-helper
@@ -123,10 +137,14 @@ NSLU2_TEST_COMPLETE: suite=disk
 ```
 
 Both `blockdev --getro` commands must print `1`, and the final mount check must
-print `NSLU2_USB_NOT_MOUNTED`. Do not manually mount the filesystem. In the
-serial kernel log, `write access unavailable, skipping orphan cleanup` is
-acceptable; `orphan cleanup on readonly fs` after the new block-read-only
-marker is a failure that must be investigated before another mount.
+print `NSLU2_USB_NOT_MOUNTED`. The guarded helper reads exactly 8 MiB from
+`/dev/sda1` into `/dev/null` only after both block-layer read-only checks pass.
+It then verifies `ro` and `norecovery`, the pinned OpenWrt files and hashes,
+DHCP-on-`eth0` generation, at least 256 MiB free, a clean kernel log, and both
+read-only flags again after unmount. Do not manually mount the filesystem. In
+the serial kernel log, `write access unavailable, skipping orphan cleanup` is
+acceptable; `orphan cleanup on readonly fs` anywhere in this RAM boot is a
+failure that must be investigated before another mount.
 
 To repeat every userspace diagnostic in one authenticated command, use
 `/sbin/nslu2-test all --confirm-readonly`. The combined mode runs RAM first and
