@@ -527,16 +527,12 @@ fi
 mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb ||
   fail 'ro,noload mount failed'
 mounted=1
-grep -q '^/dev/sda1 /mnt/usb ext4 ro,' /proc/mounts ||
-  fail 'mounted filesystem is not recorded read-only'
-echo 'NSLU2_USB_MOUNT_RO_OK'
-
 mount_options="$(
   grep '^/dev/sda1 /mnt/usb ext4 ' /proc/mounts |
     head -n 1 | tr -s ' ' | cut -d ' ' -f 4
 )"
 case ",$mount_options," in
-  *,ro,*) ;;
+  *,ro,*) echo 'NSLU2_USB_MOUNT_RO_OK' ;;
   *) fail 'ro mount option is missing' ;;
 esac
 case ",$mount_options," in
