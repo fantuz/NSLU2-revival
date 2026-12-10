@@ -57,7 +57,18 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT; do
+  for option in \
+    BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS \
+    ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID \
+    MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW \
+    ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID \
+    FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP \
+    TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT \
+    PRINTF PS FREE UPTIME DATE PIDOF IP FEATURE_IP_ADDRESS FEATURE_IP_LINK \
+    FEATURE_IP_ROUTE FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT \
+    HOSTNAME STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \
+    SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK CKSUM HEAD TAIL WC CUT TR \
+    MOUNTPOINT LSUSB; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -78,7 +89,17 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
   grep -Fxq '# CONFIG_FEATURE_CALL_TELINIT is not set' .config
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS BLOCKDEV MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT; do
+  for option in \
+    BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS BLOCKDEV MKDIR \
+    KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE \
+    UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID \
+    FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP \
+    TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT \
+    PRINTF PS FREE UPTIME DATE PIDOF IP FEATURE_IP_ADDRESS FEATURE_IP_LINK \
+    FEATURE_IP_ROUTE FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT \
+    HOSTNAME STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \
+    SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK CKSUM HEAD TAIL WC CUT TR \
+    MOUNTPOINT LSUSB; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -113,9 +134,13 @@ mkdir -p "$stage/sbin" "$stage/etc" "$stage/dev/pts" "$stage/proc" "$stage/sys" 
 rm -f "$stage/sbin/init"
 install -m 0755 "$repo_root/scripts/read-factory-mac.sh" "$stage/sbin/read-factory-mac"
 install -m 0755 "$repo_root/scripts/wait-crng.sh" "$stage/sbin/wait-crng"
+install -m 0755 "$repo_root/scripts/nslu2-test-ram.sh" "$stage/sbin/nslu2-test-ram"
+install -m 0755 "$repo_root/scripts/nslu2-test.sh" "$stage/sbin/nslu2-test"
 install -m 0755 "$out/nslu2-buttond" "$stage/sbin/nslu2-buttond"
 sh -n "$stage/sbin/read-factory-mac"
 sh -n "$stage/sbin/wait-crng"
+sh -n "$stage/sbin/nslu2-test-ram"
+sh -n "$stage/sbin/nslu2-test"
 cat > "$stage/sbin/nslu2-shutdown" <<'EOF'
 #!/bin/sh
 # One cleanup path for manual halt/poweroff/reboot and the front button.
@@ -186,6 +211,7 @@ start_button_listener() {
   fi
   /sbin/nslu2-buttond &
   button_pid=$!
+  printf '%s\n' "$button_pid" >/tmp/nslu2-button.pid
   echo "NSLU2_BUTTOND_STARTED: pid=$button_pid"
 }
 
@@ -249,6 +275,7 @@ case "$observed_mac" in
   *) factory_mac_fatal "verification mismatch expected=$factory_mac observed=$observed_mac" ;;
 esac
 echo "NSLU2_NET_FACTORY_MAC_APPLIED: $observed_mac"
+printf '%s\n' "$factory_mac" >/tmp/nslu2-factory-mac
 
 # Bringing eth0 up is what makes the ixp4xx driver load NPE-B.
 if ifconfig eth0 0.0.0.0 up; then
@@ -279,6 +306,7 @@ case "$active_ip" in
     echo "NSLU2_NET_DHCP_OK: $active_ip"
     ;;
 esac
+printf '%s\n' "$active_ip" >/tmp/nslu2-ip
 ifconfig eth0
 cat /proc/net/dev
 echo 'NSLU2_NET_MAC:'
@@ -313,6 +341,7 @@ echo "NSLU2_NET_TOKEN: $token"
 echo "NSLU2_NET_TELNET_START: $active_ip port 2323"
 telnetd -F -b "$active_ip" -p 2323 -l /sbin/ram-login &
 telnet_pid=$!
+printf '%s\n' "$telnet_pid" >/tmp/nslu2-telnet.pid
 sleep 2
 if kill -0 "$telnet_pid" 2>/dev/null; then
   listener_state=listening
@@ -322,6 +351,12 @@ else
   echo 'NSLU2_NET_TELNET_FAILED'
   dmesg
 fi
+ram_test_state=fail
+if /sbin/nslu2-test-ram >/tmp/nslu2-ram-tests.log 2>&1; then
+  ram_test_state=pass
+fi
+cat /tmp/nslu2-ram-tests.log
+echo "NSLU2_TEST_BOOT_STATUS: ram=$ram_test_state log=/tmp/nslu2-ram-tests.log"
 # The first hardware trial lost the one-shot userspace lines but retained later
 # heartbeats. Repeat all data needed to recover the gated network session on
 # output-only serial. The random token is still never sent over the network.
@@ -332,7 +367,7 @@ while :; do
   else
     listener_state=dead
   fi
-  echo "NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state port=2323 token=$token"
+  echo "NSLU2_NET_HEARTBEAT: $active_ip listener=$listener_state ram_tests=$ram_test_state port=2323 token=$token"
 done
 EOF
 chmod 0755 "$stage/sbin/init"
@@ -367,7 +402,11 @@ case "$expected" in '') exit 1 ;; esac
 echo 'NSLU2 RAM diagnostic token (paste, then press Enter):'
 IFS= read -r entered || exit 1
 case "$entered" in
-  "$expected") echo "NSLU2_NET_LOGIN_ACCEPTED"; exec /bin/sh -i ;;
+  "$expected")
+    echo 'NSLU2_NET_LOGIN_ACCEPTED'
+    echo 'NSLU2_TEST_COMMANDS: nslu2-test ram | nslu2-test disk --confirm-readonly | nslu2-test all --confirm-readonly'
+    exec /bin/sh -i
+    ;;
   *) echo 'Denied'; exit 1 ;;
 esac
 EOF
@@ -511,9 +550,44 @@ chmod 1777 "$stage/tmp"
 test -x "$stage/sbin/init"
 test -x "$stage/sbin/read-factory-mac"
 test -x "$stage/sbin/wait-crng"
+test -x "$stage/sbin/nslu2-test-ram"
+test -x "$stage/sbin/nslu2-test"
 test -x "$stage/sbin/nslu2-buttond"
 test -x "$stage/sbin/nslu2-shutdown"
+sh -n "$stage/sbin/nslu2-test-ram"
+sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
+test "$(grep -Fc '/sbin/nslu2-test-ram' "$stage/sbin/init")" -eq 1
+! grep -Fq '/sbin/nslu2-test disk' "$stage/sbin/init"
+! grep -Fq '/sbin/nslu2-test all' "$stage/sbin/init"
+! grep -Fq '/sbin/inspect-usb-readonly' "$stage/sbin/init"
+test "$(grep -Fc '/sbin/nslu2-test-ram' "$stage/sbin/nslu2-test")" -eq 1
+test "$(grep -Fc '/sbin/inspect-usb-readonly' "$stage/sbin/nslu2-test")" -eq 1
+grep -Fq 'disk --confirm-readonly' "$stage/sbin/nslu2-test"
+grep -Fq 'all --confirm-readonly' "$stage/sbin/nslu2-test"
+for marker in \
+  'NSLU2_TEST_BEGIN: suite=ram' \
+  'NSLU2_TEST_PASS: ram.' \
+  'NSLU2_TEST_FAIL: ram.' \
+  'NSLU2_TEST_RESULT: suite=ram' \
+  'NSLU2_TEST_COMPLETE: suite=ram' \
+  'NSLU2_TEST_FAILED: suite=ram'; do
+  grep -Fq "$marker" "$stage/sbin/nslu2-test-ram"
+done
+for forbidden_path in /dev/sd /dev/mtd; do
+  ! grep -Fq "$forbidden_path" "$stage/sbin/nslu2-test-ram"
+done
+! grep -Fq '/sbin/inspect-usb-readonly' "$stage/sbin/nslu2-test-ram"
+for forbidden_command in \
+  mount umount blockdev blkid dd mknod mdev fdisk sfdisk mkfs fsck \
+  flash_erase nandwrite chroot pivot_root switch_root reboot poweroff halt; do
+  ! sed '/^[[:space:]]*#/d' "$stage/sbin/nslu2-test-ram" \
+    | grep -Eq "^[[:space:]]*${forbidden_command}([[:space:]]|$)"
+done
+! grep -Fq -- '--setrw' "$stage/sbin/nslu2-test-ram"
+! grep -Fq -- '--setrw' "$stage/sbin/nslu2-test"
+! grep -Eq 'mount[[:space:]]+-o[[:space:]]+.*(^|,)rw(,|[[:space:]]|$)' \
+  "$stage/sbin/nslu2-test"
 grep -Fxq "trap 'shutdown_request halt' USR1" "$stage/sbin/init"
 grep -Fxq "trap 'shutdown_request poweroff' USR2" "$stage/sbin/init"
 grep -Fxq "trap 'shutdown_request reboot' TERM" "$stage/sbin/init"
@@ -585,4 +659,3 @@ cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' \
   "$out/nslu2-buttond-elf-header.txt"
-
