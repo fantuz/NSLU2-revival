@@ -36,7 +36,9 @@ EXPECTED_HASH_PATHS = (
 )
 MARKER_CHAIN = (
     "NSLU2_USB_ENUM_OK",
+    "NSLU2_USB_TOPOLOGY",
     "NSLU2_USB_PARTITION_MAP_OK",
+    "NSLU2_USB_GEOMETRY_OK",
     "NSLU2_USB_ID_OK",
     "NSLU2_USB_BLOCK_RO_OK",
     "NSLU2_USB_READ_SAMPLE_OK",
@@ -55,6 +57,7 @@ MARKER_CHAIN = (
     "NSLU2_USB_NETWORK_CONFIG_OK",
     "NSLU2_USB_HASHES_OK",
     "NSLU2_USB_SPACE_OK",
+    "NSLU2_USB_ZERO_WRITES_OK",
     "NSLU2_USB_UNMOUNT_OK",
     "NSLU2_USB_HANDOFF_READY",
     "NSLU2_USB_INSPECTION_COMPLETE",
@@ -131,10 +134,11 @@ def validate_helper(path):
     block_marker_at = helper.index("NSLU2_USB_BLOCK_RO_OK")
     mount_policy_at = helper.index("NSLU2_USB_MOUNT_POLICY_OK")
     unmount_marker_at = helper.index("NSLU2_USB_UNMOUNT_OK")
+    zero_writes_at = helper.index("NSLU2_USB_ZERO_WRITES_OK")
     if not (
         block_marker_at < safe_dd_at < helper.index("NSLU2_USB_READ_SAMPLE_OK")
         < mount_at < helper.index("NSLU2_USB_MOUNT_RO_OK")
-        < umount_at < unmount_marker_at
+        < umount_at < zero_writes_at < unmount_marker_at
     ):
         fail("block read, mount, or unmount ordering is unsafe")
 
@@ -186,6 +190,18 @@ def validate_helper(path):
         "uptime_start=",
         "stage=before-read",
         "stage=after-unmount",
+        'block_write_fingerprint /sys/class/block/sda',
+        'block_write_fingerprint /sys/class/block/sda1',
+        '/sys/class/block/sda/queue/logical_block_size',
+        '/sys/class/block/sda/queue/physical_block_size',
+        '/sys/class/block/sda1/start',
+        'partition_end=$((partition_start + partition_sectors))',
+        'disk_write_after',
+        'partition_write_after',
+        'usb_busnum',
+        'usb_devpath',
+        'usb_vendor',
+        'usb_product',
     )
     for literal in required:
         if literal not in helper:
