@@ -32,6 +32,7 @@ EXPECTED_USB_SERIAL = "4C530599950804111501"
 EXPECTED_LABEL = "NSLU2ROOT"
 EXPECTED_UUID = "832aa223-f21c-49bc-aa9a-d960e51333be"
 EXPECTED_ROOTFS_HASH_PATHS = (
+    "bin/busybox",
     "lib/firmware/NPE-B",
     "bin/config_generate",
     "etc/board.d/02_network",
@@ -275,7 +276,10 @@ def validate_entries(entries):
         "ascii", errors="strict"
     ).splitlines()
     if len(expected_hashes) != len(EXPECTED_ROOTFS_HASH_PATHS):
-        raise ValueError("Expected-rootfs hash manifest must contain four lines")
+        raise ValueError(
+            "Expected-rootfs hash manifest must contain "
+            f"{len(EXPECTED_ROOTFS_HASH_PATHS)} lines"
+        )
     parsed_hash_paths = []
     for line in expected_hashes:
         match = re.fullmatch(r"[0-9a-f]{64}  ([^/][^\r\n]*)", line)
@@ -304,6 +308,8 @@ def validate_entries(entries):
         b"NSLU2_USB_MOUNT_POLICY_OK",
         b"NSLU2_USB_NO_ORPHAN_WRITE_OK",
         b"NSLU2_USB_KERNEL_ERRORS_OK",
+        b"NSLU2_USB_ABI_OK",
+        b"NSLU2_USB_SERVICE_PREREQS",
         b"NSLU2_USB_NETWORK_CONFIG_OK",
         b"sha256sum -c /etc/nslu2-expected-rootfs.sha256",
         b"NSLU2_USB_HASHES_OK",
@@ -341,6 +347,7 @@ def validate_entries(entries):
         b"NSLU2_USB_NO_ORPHAN_WRITE_OK",
         b"NSLU2_USB_KERNEL_ERRORS_OK",
         b"NSLU2_USB_FILES_OK",
+        b"NSLU2_USB_ABI_OK",
         b"NSLU2_USB_NETWORK_CONFIG_OK",
         b"NSLU2_USB_HASHES_OK",
         b"NSLU2_USB_SPACE_OK",
@@ -654,7 +661,7 @@ def main():
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
         "diagnostics": {
-            "version": 2,
+            "version": 3,
             "auto_run": "/sbin/nslu2-test-ram",
             "automatic_suites": ["ram"],
             "manual_dispatcher": "/sbin/nslu2-test",
@@ -666,14 +673,17 @@ def main():
             "expected_rootfs_hash_manifest":
                 "/etc/nslu2-expected-rootfs.sha256",
             "ram_coverage": [
-                "network-and-listener", "memory-and-crng", "pci-usb",
+                "network-and-listener", "memory-and-crng",
+                "service-platform-and-headroom", "pci-usb",
                 "gpio-button-and-poweroff", "leds", "mtd-nvmem-metadata",
                 "rtc-metadata",
             ],
             "disk_coverage": [
                 "exact-media-and-partition-map", "block-read-only",
-                "8-mib-read-sample", "ext4-ro-noload-policy",
+                "usb-link-and-read-timing", "8-mib-read-sample",
+                "ext4-ro-noload-policy",
                 "kernel-error-screen", "openwrt-readiness",
+                "openwrt-abi-and-service-prereqs",
                 "pinned-rootfs-hashes", "free-space", "clean-unmount",
             ],
         },
@@ -687,7 +697,7 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
-        "Diagnostics v2: expanded RAM hardware suite auto-runs once; disk/all suites require --confirm-readonly and perform one batched, guarded read-only inspection.",
+        "Diagnostics v3: expanded RAM, service-readiness, and hardware suite auto-runs once; disk/all suites require --confirm-readonly and perform one batched, guarded read-only inspection.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
@@ -706,3 +716,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
