@@ -379,7 +379,7 @@ chmod 0755 "$stage/sbin/init"
 sh -n "$stage/sbin/init"
 cat > "$stage/etc/udhcpc.script" <<'EOF'
 #!/bin/sh
-# BusyBox udhcpc passes interface, ip, subnet, and router as environment.
+# BusyBox udhcpc passes interface, ip, subnet, router, and dns as environment.
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 case "$1" in
   deconfig)
@@ -393,7 +393,8 @@ case "$1" in
       *) route add default gw "$1" dev "$interface" 2>/dev/null || : ;;
     esac
     echo "$ip" >/tmp/nslu2-ip
-    echo "NSLU2_NET_DHCP_BOUND: ip=$ip subnet=$subnet router=$router" >/dev/console
+    echo "$dns" >/tmp/nslu2-dhcp-dns
+    echo "NSLU2_NET_DHCP_BOUND: ip=$ip subnet=$subnet router=$router dns=$dns" >/dev/console
     ;;
 esac
 EOF
@@ -460,6 +461,7 @@ done
 [ "$disk_matches" = 1 ] || fail 'sda was not enumerated'
 
 serial_matches=0
+usb_link_speed=unavailable
 for serial_file in /sys/bus/usb/devices/*/serial; do
   [ -f "$serial_file" ] || continue
   serial="$(cat "$serial_file" 2>/dev/null)" || serial=
@@ -467,11 +469,13 @@ for serial_file in /sys/bus/usb/devices/*/serial; do
     "$expected_serial")
       [ "$serial_matches" = 0 ] || fail 'expected USB serial is ambiguous'
       serial_matches=1
+      usb_link_speed="$(cat "${serial_file%/serial}/speed" 2>/dev/null)" || usb_link_speed=unavailable
       ;;
   esac
 done
 [ "$serial_matches" = 1 ] || fail 'expected USB serial not present'
 echo 'NSLU2_USB_ENUM_OK'
+echo "NSLU2_USB_LINK: speed_mbps=$usb_link_speed"
 
 partition_matches=0
 for part_path in /sys/class/block/sda[0-9]*; do
@@ -518,8 +522,12 @@ blockdev --setro /dev/sda1 ||
   fail '/dev/sda1 block-layer read-only verification failed'
 echo 'NSLU2_USB_BLOCK_RO_OK'
 
+memory_before_read="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_before_read=unavailable
+read_uptime_start="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_start=unavailable
 if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then
-  echo 'NSLU2_USB_READ_SAMPLE_OK: bytes=8388608'
+  read_uptime_end="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_end=unavailable
+  echo "NSLU2_USB_READ_SAMPLE_OK: bytes=8388608 uptime_start=$read_uptime_start uptime_end=$read_uptime_end"
+  echo "NSLU2_USB_MEMORY: stage=after-read-before-mount available_kib=$memory_before_read"
 else
   fail '8 MiB block-read sample failed'
 fi
@@ -551,13 +559,14 @@ fi
 echo 'NSLU2_USB_NO_ORPHAN_WRITE_OK'
 
 if dmesg | grep -Eiq \
-    'Buffer I/O error on dev sda|I/O error.*(dev )?sda|EXT4-fs (error|warning).*(sda1|device sda1)'; then
+    'Buffer I/O error on dev sda|I/O error.*(dev )?sda|EXT4-fs (error|warning).*(sda1|device sda1)|Out of memory|Killed process|page allocation failure'; then
   fail 'kernel reported a USB, block, or ext4 error for sda'
 fi
 echo 'NSLU2_USB_KERNEL_ERRORS_OK'
 
 for required in \
   /mnt/usb/sbin/init \
+  /mnt/usb/bin/busybox \
   /mnt/usb/lib/firmware/NPE-B \
   /mnt/usb/bin/config_generate \
   /mnt/usb/etc/board.d/02_network \
@@ -566,6 +575,7 @@ for required in \
   ls -ld "$required"
 done
 [ -x /mnt/usb/sbin/init ] || fail '/sbin/init is not executable'
+[ -x /mnt/usb/bin/busybox ] || fail '/bin/busybox is not executable'
 [ -s /mnt/usb/lib/firmware/NPE-B ] || fail 'NPE-B firmware is empty'
 [ -x /mnt/usb/bin/config_generate ] || fail '/bin/config_generate is not executable'
 [ -r /mnt/usb/etc/board.d/02_network ] ||
@@ -573,6 +583,38 @@ done
 [ -r /mnt/usb/etc/openwrt_release ] ||
   fail '/etc/openwrt_release is not readable'
 echo 'NSLU2_USB_FILES_OK'
+
+usb_busybox_elf_ident="$(
+  hexdump -n 6 -v -e '6/1 "%02x"' /mnt/usb/bin/busybox 2>/dev/null
+)" || usb_busybox_elf_ident=
+[ "$usb_busybox_elf_ident" = 7f454c460102 ] ||
+  fail "OpenWrt BusyBox ABI mismatch: elf_ident=${usb_busybox_elf_ident:-missing} expected=7f454c460102"
+echo 'NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big'
+
+loader_state=absent
+if [ -e /mnt/usb/lib/ld-musl-armeb.so.1 ] ||
+   [ -L /mnt/usb/lib/ld-musl-armeb.so.1 ]; then
+  loader_state=present
+fi
+ca_state=absent
+for ca_path in \
+  /mnt/usb/etc/ssl/certs/ca-certificates.crt \
+  /mnt/usb/etc/ssl/cert.pem; do
+  if [ -s "$ca_path" ]; then
+    ca_state=present
+    break
+  fi
+done
+libcurl_state=absent
+for curl_path in \
+  /mnt/usb/lib/libcurl.so* \
+  /mnt/usb/usr/lib/libcurl.so*; do
+  if [ -e "$curl_path" ] || [ -L "$curl_path" ]; then
+    libcurl_state=present
+    break
+  fi
+done
+echo "NSLU2_USB_SERVICE_PREREQS: loader=$loader_state ca_bundle=$ca_state libcurl=$libcurl_state"
 
 grep -Fq 'linksys,nslu2' /mnt/usb/etc/board.d/02_network ||
   fail 'OpenWrt network generator lacks linksys,nslu2'
@@ -606,6 +648,8 @@ grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/dev/sda lost block-layer read-only state after unmount'
 [ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
   fail '/dev/sda1 lost block-layer read-only state after unmount'
+memory_after_unmount="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_after_unmount=unavailable
+echo "NSLU2_USB_MEMORY: stage=after-unmount available_kib=$memory_after_unmount"
 sync
 trap - EXIT HUP INT TERM
 echo 'NSLU2_USB_UNMOUNT_OK'
@@ -631,6 +675,7 @@ printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c -
 expected_rootfs_manifest="$stage/etc/nslu2-expected-rootfs.sha256"
 : > "$expected_rootfs_manifest"
 for expected_path in \
+  bin/busybox \
   lib/firmware/NPE-B \
   bin/config_generate \
   etc/board.d/02_network \
@@ -645,7 +690,7 @@ for expected_path in \
   test "${#expected_digest}" -eq 64
   printf '%s  %s\n' "$expected_digest" "$expected_path" >> "$expected_rootfs_manifest"
 done
-test "$(wc -l < "$expected_rootfs_manifest")" -eq 4
+test "$(wc -l < "$expected_rootfs_manifest")" -eq 5
 firmware_entry="$(tar -tzf "$archive" | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
 test -n "$firmware_entry"
 tar -xOzf "$archive" "$firmware_entry" > "$stage/lib/firmware/NPE-B"
@@ -660,7 +705,7 @@ test -x "$stage/sbin/nslu2-test"
 test -x "$stage/sbin/nslu2-buttond"
 test -x "$stage/sbin/nslu2-shutdown"
 test -s "$stage/etc/nslu2-expected-rootfs.sha256"
-test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 4
+test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 5
 sh -n "$stage/sbin/nslu2-test-ram"
 sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
@@ -771,4 +816,5 @@ cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' \
   "$out/nslu2-buttond-elf-header.txt"
+
 
