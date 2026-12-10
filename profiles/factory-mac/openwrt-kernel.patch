@@ -1,0 +1,16 @@
+diff --git a/target/linux/ixp4xx/config-6.18 b/target/linux/ixp4xx/config-6.18
+--- a/target/linux/ixp4xx/config-6.18
++++ b/target/linux/ixp4xx/config-6.18
+@@ -143,9 +143,11 @@ CONFIG_MODULES_USE_ELF_REL=y
+ CONFIG_MTD_CFI_ADV_OPTIONS=y
+ # CONFIG_MTD_CFI_GEOMETRY is not set
+ CONFIG_MTD_OTP=y
++# CONFIG_MTD_PARTITIONED_MASTER is not set
+ CONFIG_MTD_PHYSMAP=y
+ CONFIG_MTD_PHYSMAP_IXP4XX=y
+ CONFIG_MTD_REDBOOT_PARTS=y
++CONFIG_MTD_REDBOOT_PARTS_READONLY=y
+ CONFIG_MTD_SPLIT_FIRMWARE=y
+ CONFIG_MTD_SPLIT_FIRMWARE_NAME="linux"
+ CONFIG_NEED_DMA_MAP_STATE=y
+
