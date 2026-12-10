@@ -838,6 +838,8 @@ test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 24
 sh -n "$stage/sbin/nslu2-test-ram"
 sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
+NSLU2_TEST_MTD_FLAGS_SELFTEST=1 sh "$stage/sbin/nslu2-test-ram" \
+  | grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK'
 python3 "$repo_root/scripts/validate-diagnostic-suite.py" \
   "$stage/sbin/nslu2-test-ram" "$stage/sbin/nslu2-test"
 python3 "$repo_root/scripts/validate-inspection-helper.py" \
@@ -855,6 +857,9 @@ for marker in \
   'NSLU2_TEST_BEGIN: suite=ram' \
   'NSLU2_TEST_PASS: ram.' \
   'NSLU2_TEST_FAIL: ram.' \
+  'NSLU2_TEST_WARN: ram.' \
+  'NSLU2_TEST_INFO: ram.' \
+  'NSLU2_MTD_POLICY:' \
   'NSLU2_TEST_RESULT: suite=ram' \
   'NSLU2_TEST_COMPLETE: suite=ram' \
   'NSLU2_TEST_FAILED: suite=ram'; do
