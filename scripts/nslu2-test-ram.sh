@@ -230,12 +230,12 @@ if [ "$memory_valid" = 1 ]; then
   service_candidate_kib=$((mem_available - service_reserve_kib))
   [ "$service_candidate_kib" -ge 0 ] || service_candidate_kib=0
   info "service-memory available_kib=$mem_available reserve_kib=$service_reserve_kib candidate_kib=$service_candidate_kib"
-  if [ "$mem_available" -lt 8192 ]; then
-    warn_check "service-memory-headroom state=insufficient available_kib=$mem_available threshold_kib=8192"
-  elif [ "$mem_available" -lt 12288 ]; then
-    warn_check "service-memory-headroom state=constrained available_kib=$mem_available threshold_kib=12288"
+  if [ "$mem_available" -lt 12288 ]; then
+    warn_check "service-memory-headroom state=insufficient available_kib=$mem_available threshold_kib=12288"
+  elif [ "$mem_available" -lt 16384 ]; then
+    warn_check "service-memory-headroom state=constrained available_kib=$mem_available threshold_kib=16384"
   else
-    info "service-memory-headroom state=ready available_kib=$mem_available threshold_kib=12288"
+    info "service-memory-headroom state=ready available_kib=$mem_available threshold_kib=16384"
   fi
 else
   fail_check "memory-accounting total_kib=${mem_total:-missing} available_kib=${mem_available:-missing}"
