@@ -29,7 +29,7 @@ XZ_MAGIC = b"\xfd7zXZ\x00"
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 EXPECTED_USB_SERIAL = "4C530599950804111501"
 EXPECTED_LABEL = "NSLU2ROOT"
-EXPECTED_UUID = "edac1aaf-a8e5-4acc-b228-b92c93e40923"
+EXPECTED_UUID = "832aa223-f21c-49bc-aa9a-d960e51333be"
 
 
 def digest(data):
@@ -105,13 +105,18 @@ def validate_entries(entries):
 
     helper = entries["sbin/inspect-usb-readonly"][4]
     required = (
+        b"blockdev --setro /dev/sda",
+        b"blockdev --setro /dev/sda1",
+        b"blockdev --getro /dev/sda",
+        b"blockdev --getro /dev/sda1",
+        b"NSLU2_USB_BLOCK_RO_OK",
         b"mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         EXPECTED_USB_SERIAL.encode(), EXPECTED_LABEL.encode(), EXPECTED_UUID.encode(),
     )
     for marker in required:
         if marker not in helper:
             raise ValueError(f"Inspection helper missing required literal: {marker!r}")
-    for forbidden in (b"mount -o rw", b"remount", b"mkfs", b"fsck",
+    for forbidden in (b"--setrw", b"mount -o rw", b"remount", b"mkfs", b"fsck",
                       b"pivot_root", b"switch_root", b"chroot", b"dd of=",
                       b"/dev/mtd", b"flash_erase", b"fis write", b"fis erase"):
         if forbidden in helper:
