@@ -309,6 +309,7 @@ def validate_entries(entries):
         b"NSLU2_USB_NO_ORPHAN_WRITE_OK",
         b"NSLU2_USB_KERNEL_ERRORS_OK",
         b"NSLU2_USB_ABI_OK",
+        b"expected=0028",
         b"NSLU2_USB_SERVICE_PREREQS",
         b"NSLU2_USB_NETWORK_CONFIG_OK",
         b"sha256sum -c /etc/nslu2-expected-rootfs.sha256",
