@@ -59,7 +59,7 @@ jobs:
           qemu-armeb-static out/usb-inspection-rootfs/busybox --list \
             > out/usb-inspection-rootfs/applets.txt
           for applet in \
-            sh cat ls dmesg mount umount sync grep test blkid df \
+            sh cat ls dmesg mount umount sync grep test blkid blockdev df \
             ifconfig route udhcpc telnetd mkdir kill dd hexdump sed; do
             grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
           done
@@ -72,13 +72,13 @@ jobs:
           truncate -s 64M out/usb-inspection-rootfs/test-root.ext4
           mkfs.ext4 -q -F \
             -L NSLU2ROOT \
-            -U edac1aaf-a8e5-4acc-b228-b92c93e40923 \
+            -U 832aa223-f21c-49bc-aa9a-d960e51333be \
             out/usb-inspection-rootfs/test-root.ext4
           qemu-armeb-static out/usb-inspection-rootfs/busybox blkid \
             out/usb-inspection-rootfs/test-root.ext4 \
             | tee out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'LABEL="NSLU2ROOT"' out/usb-inspection-rootfs/blkid-ext4.txt
-          grep -Fq 'UUID="edac1aaf-a8e5-4acc-b228-b92c93e40923"' \
+          grep -Fq 'UUID="832aa223-f21c-49bc-aa9a-d960e51333be"' \
             out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'TYPE="ext4"' out/usb-inspection-rootfs/blkid-ext4.txt
 
@@ -102,7 +102,17 @@ jobs:
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq '4C530599950804111501' "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2ROOT' "$testroot/sbin/inspect-usb-readonly"
-          grep -Fq 'edac1aaf-a8e5-4acc-b228-b92c93e40923' \
+          grep -Fq '832aa223-f21c-49bc-aa9a-d960e51333be' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --setro /dev/sda' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --setro /dev/sda1' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --getro /dev/sda' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --getro /dev/sda1' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_BLOCK_RO_OK' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_INSPECTION_COMPLETE' \
             "$testroot/sbin/inspect-usb-readonly"
@@ -114,6 +124,31 @@ jobs:
             "$helper_no_comments"
           test "$(grep -Fc 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
             "$helper_no_comments")" -eq 1
+          ! grep -Fq -- '--setrw' "$helper_no_comments"
+          python3 - "$helper_no_comments" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          helper = Path(sys.argv[1]).read_text()
+          mount = 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb'
+          guard_patterns = (
+              r'blockdev --setro /dev/sda(?![0-9])',
+              r'blockdev --setro /dev/sda1\b',
+              r'blockdev --getro /dev/sda(?![0-9])',
+              r'blockdev --getro /dev/sda1\b',
+          )
+          assert helper.count(mount) == 1
+          mount_at = helper.index(mount)
+          for pattern in guard_patterns:
+              matches = list(re.finditer(pattern, helper))
+              assert len(matches) == 1
+              assert matches[0].start() < mount_at
+          marker = 'NSLU2_USB_BLOCK_RO_OK'
+          assert helper.count(marker) == 1
+          assert helper.index(marker) < mount_at
+          assert '--setrw' not in helper
+          PY
 
       - name: Build the RAM-only USB inspection probe twice
         run: |
@@ -148,6 +183,31 @@ jobs:
           ! grep -Fq '/sbin/inspect-usb-readonly' init.txt
           grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
             inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
+          ! grep -Fq -- '--setrw' inspect-usb-readonly
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          helper = Path('inspect-usb-readonly').read_text()
+          mount = 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb'
+          guard_patterns = (
+              r'blockdev --setro /dev/sda(?![0-9])',
+              r'blockdev --setro /dev/sda1\b',
+              r'blockdev --getro /dev/sda(?![0-9])',
+              r'blockdev --getro /dev/sda1\b',
+          )
+          assert helper.count(mount) == 1
+          mount_at = helper.index(mount)
+          for pattern in guard_patterns:
+              matches = list(re.finditer(pattern, helper))
+              assert len(matches) == 1
+              assert matches[0].start() < mount_at
+          marker = 'NSLU2_USB_BLOCK_RO_OK'
+          assert helper.count(marker) == 1
+          assert helper.index(marker) < mount_at
+          assert '--setrw' not in helper
+          PY
           sha256sum -c sha256.txt
           cksum nslu2-usb-inspection-initramfs.cpio \
             nslu2-usb-inspection-kernel.bin | cmp - posix-cksum.txt

@@ -57,7 +57,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -75,7 +75,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS BLOCKDEV MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -276,7 +276,7 @@ cat > "$stage/sbin/inspect-usb-readonly" <<'EOF'
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 expected_serial=4C530599950804111501
 expected_label=NSLU2ROOT
-expected_uuid=edac1aaf-a8e5-4acc-b228-b92c93e40923
+expected_uuid=832aa223-f21c-49bc-aa9a-d960e51333be
 mountpoint=/mnt/usb
 mounted=0
 
@@ -340,9 +340,21 @@ case "$blkid_output" in
   *'TYPE="ext4"'*) ;;
   *) fail 'filesystem type is not ext4' ;;
 esac
+grep -Eq '^/dev/sda(1)? ' /proc/mounts &&
+  fail '/dev/sda or /dev/sda1 is already mounted'
 grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/mnt/usb is already mounted'
 echo 'NSLU2_USB_ID_OK'
+
+blockdev --setro /dev/sda ||
+  fail 'could not set /dev/sda read-only at the block layer'
+blockdev --setro /dev/sda1 ||
+  fail 'could not set /dev/sda1 read-only at the block layer'
+[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda block-layer read-only verification failed'
+[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda1 block-layer read-only verification failed'
+echo 'NSLU2_USB_BLOCK_RO_OK'
 
 mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb ||
   fail 'ro,noload mount failed'
