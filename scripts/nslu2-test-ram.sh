@@ -46,6 +46,21 @@ mtd_writeable_state() {
   fi
 }
 
+mtd_policy_promotion_state() {
+  mtd_policy_layout_ok="$1"
+  mtd_policy_redboot="$2"
+  mtd_policy_sysconf="$3"
+  mtd_policy_fis="$4"
+  if [ "$mtd_policy_layout_ok" = yes ] &&
+     [ "$mtd_policy_redboot" = no ] &&
+     [ "$mtd_policy_sysconf" = no ] &&
+     [ "$mtd_policy_fis" = no ]; then
+    echo eligible-for-hardware-gate
+  else
+    echo blocked
+  fi
+}
+
 mtd_flags_selftest() {
   [ "$(mtd_writeable_state 0xc00)" = yes ]
   [ "$(mtd_writeable_state 0X400)" = yes ]
@@ -54,6 +69,9 @@ mtd_flags_selftest() {
   if mtd_writeable_state invalid >/dev/null 2>&1; then
     return 1
   fi
+  [ "$(mtd_policy_promotion_state yes no no no)" = eligible-for-hardware-gate ]
+  [ "$(mtd_policy_promotion_state no no no no)" = blocked ]
+  [ "$(mtd_policy_promotion_state yes no yes no)" = blocked ]
   echo 'NSLU2_MTD_FLAGS_SELFTEST_OK'
 }
 
@@ -490,22 +508,25 @@ if [ "$mtd_flags_entries" = 6 ] && [ "$mtd_flags_errors" = 0 ]; then
 else
   fail_check "mtd-flags-readable expected_entries=6 observed_entries=$mtd_flags_entries errors=$mtd_flags_errors mask=0x400"
 fi
-if [ "$redboot_writeable" = no ] && [ "$fis_writeable" = no ]; then
+mtd_policy_layout_valid=no
+if [ "$mtd_count" = 6 ] && [ "$mtd_layout_mismatches" = 0 ] &&
+   [ "$mtd_flags_entries" = 6 ] && [ "$mtd_flags_errors" = 0 ]; then
+  mtd_policy_layout_valid=yes
+fi
+if [ "$mtd_policy_layout_valid" = yes ] &&
+   [ "$redboot_writeable" = no ] && [ "$fis_writeable" = no ]; then
   pass_check 'mtd-redboot-fis-policy redboot=readonly fis_directory=readonly'
 else
-  warn_check "mtd-redboot-fis-policy redboot_writeable=$redboot_writeable fis_directory_writeable=$fis_writeable scope=running-kernel future-usb-root-qualified=no"
+  warn_check "mtd-redboot-fis-policy layout_valid=$mtd_policy_layout_valid redboot_writeable=$redboot_writeable fis_directory_writeable=$fis_writeable scope=running-kernel future-usb-root-qualified=no"
 fi
-if [ "$sysconf_writeable" = no ]; then
+if [ "$mtd_policy_layout_valid" = yes ] && [ "$sysconf_writeable" = no ]; then
   pass_check 'mtd-sysconf-policy writeable=no persistent-image-promotion=eligible-for-hardware-gate'
 else
-  warn_check "mtd-sysconf-policy writeable=$sysconf_writeable persistent-image-promotion=blocked"
+  warn_check "mtd-sysconf-policy layout_valid=$mtd_policy_layout_valid writeable=$sysconf_writeable persistent-image-promotion=blocked"
 fi
-mtd_promotion=blocked
-if [ "$redboot_writeable" = no ] && [ "$sysconf_writeable" = no ] &&
-   [ "$fis_writeable" = no ]; then
-  mtd_promotion=eligible-for-hardware-gate
-fi
-echo "NSLU2_MTD_POLICY: scope=running-kernel kernel=$(uname -r 2>/dev/null) redboot_writeable=$redboot_writeable sysconf_writeable=$sysconf_writeable fis_directory_writeable=$fis_writeable persistent_image_promotion=$mtd_promotion"
+mtd_promotion="$(mtd_policy_promotion_state "$mtd_policy_layout_valid" \
+  "$redboot_writeable" "$sysconf_writeable" "$fis_writeable")"
+echo "NSLU2_MTD_POLICY: scope=running-kernel kernel=$(uname -r 2>/dev/null) layout_valid=$mtd_policy_layout_valid redboot_writeable=$redboot_writeable sysconf_writeable=$sysconf_writeable fis_directory_writeable=$fis_writeable persistent_image_promotion=$mtd_promotion"
 
 nvmem_mismatches=0
 for mtd_index in 0 1 2 3 4 5; do

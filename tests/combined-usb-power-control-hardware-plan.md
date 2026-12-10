@@ -117,9 +117,9 @@ records, followed by a summary such as:
 
 ```text
 NSLU2_TEST_PASS: ram.mtd-flags-readable entries=6 mask=0x400
-NSLU2_TEST_WARN: ram.mtd-redboot-fis-policy redboot_writeable=yes fis_directory_writeable=yes scope=running-kernel future-usb-root-qualified=no
-NSLU2_TEST_WARN: ram.mtd-sysconf-policy writeable=yes persistent-image-promotion=blocked
-NSLU2_MTD_POLICY: scope=running-kernel kernel=<release> redboot_writeable=yes sysconf_writeable=yes fis_directory_writeable=yes persistent_image_promotion=blocked
+NSLU2_TEST_WARN: ram.mtd-redboot-fis-policy layout_valid=yes redboot_writeable=yes fis_directory_writeable=yes scope=running-kernel future-usb-root-qualified=no
+NSLU2_TEST_WARN: ram.mtd-sysconf-policy layout_valid=yes writeable=yes persistent-image-promotion=blocked
+NSLU2_MTD_POLICY: scope=running-kernel kernel=<release> layout_valid=yes redboot_writeable=yes sysconf_writeable=yes fis_directory_writeable=yes persistent_image_promotion=blocked
 ```
 
 The two warnings are expected when the RAM kernel does not include the future
@@ -127,7 +127,7 @@ OpenWrt 6.18 factory-MAC policy. They must not prevent `all
 --confirm-readonly` from reaching the guarded disk suite. These markers report
 only the currently running RAM kernel; repeat the same evidence collection
 after booting any future persistent kernel. Missing or malformed flag values
-are failures. A writable `SysConf` keeps persistent-image promotion blocked;
+are failures. A layout mismatch or writable `SysConf` keeps persistent-image promotion blocked;
 never replace this observation with a write test.
 
 Diagnostics v4 preserves the schema-v3 RAM service block, which records

@@ -80,7 +80,7 @@ jobs:
             grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
           done
           for option in \
-            HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
+            FEATURE_SH_MATH HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
             IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE \
             FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT HOSTNAME \
             STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \

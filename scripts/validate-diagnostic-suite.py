@@ -62,10 +62,13 @@ def validate_ram(ram):
         "NSLU2_TEST_BEGIN: suite=ram version=2",
         "mtd_writeable_state 0xc00",
         "mtd_writeable_state 0x800",
+        "mtd_policy_promotion_state yes no no no",
+        "mtd_policy_promotion_state no no no no",
         "mtd_flags_value & 1024",
         "mtd_flags_base=\"/sys/class/mtd/mtd$mtd_flags_index\"",
         "\"$mtd_flags_base/flags\"",
         "persistent-image-promotion=blocked",
+        "layout_valid=$mtd_policy_layout_valid",
         "scope=running-kernel",
         "future-usb-root-qualified=no",
     ):
