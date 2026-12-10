@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Build the guarded, read-only NSLU2 USB-inspection RAM probe.
+
+The output is deliberately not a flash image.  It is a raw zImage with a
+patched appended DTB plus a separate uncompressed newc initramfs.  The build
+checks the expected static block nodes, inspection helper, DTB values, and
+conservative address bounds before producing either boot candidate.
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import lzma
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import tarfile
+import tempfile
+
+
+KERNEL_SHA256 = "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"
+KERNEL_SIZE = 3_141_155
+KERNEL_BASE = 0x01000000
+INITRAMFS_BASE = 0x01D00000
+REDBOOT_FREE_END = 0x01FF3000
+XZ_MAGIC = b"\xfd7zXZ\x00"
+FDT_MAGIC = b"\xd0\x0d\xfe\xed"
+EXPECTED_USB_SERIAL = "4C530599950804111501"
+EXPECTED_LABEL = "NSLU2ROOT"
+EXPECTED_UUID = "edac1aaf-a8e5-4acc-b228-b92c93e40923"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def pad4(stream):
+    stream.write(b"\0" * (-stream.tell() % 4))
+
+
+def write_newc_entry(stream, inode, name, mode, uid, gid, mtime, data,
+                     rdevmajor=0, rdevminor=0):
+    name_bytes = name.encode("utf-8") + b"\0"
+    fields = (inode, mode, uid, gid, 1, mtime, len(data), 0, 0,
+              rdevmajor, rdevminor, len(name_bytes), 0)
+    header = b"070701" + b"".join(f"{value:08x}".encode("ascii") for value in fields)
+    assert len(header) == 110
+    stream.write(header)
+    stream.write(name_bytes)
+    pad4(stream)
+    stream.write(data)
+    pad4(stream)
+
+
+def _require_regular(entries, path, *, executable=False, nonempty=True):
+    if path not in entries or not stat.S_ISREG(entries[path][0]):
+        raise ValueError(f"USB inspection rootfs missing regular {path}")
+    if nonempty and not entries[path][4]:
+        raise ValueError(f"USB inspection rootfs has empty {path}")
+    if executable and not entries[path][0] & stat.S_IXUSR:
+        raise ValueError(f"USB inspection rootfs helper is not executable: {path}")
+
+
+def _require_block(entries, path, major, minor):
+    if path not in entries or not stat.S_ISBLK(entries[path][0]):
+        raise ValueError(f"USB inspection rootfs missing block device /{path}")
+    if entries[path][5:] != (major, minor):
+        raise ValueError(
+            f"Wrong /{path} major/minor: {entries[path][5:]} != {(major, minor)}"
+        )
+    if stat.S_IMODE(entries[path][0]) != 0o600:
+        raise ValueError(f"Wrong /{path} mode; expected 0600")
+
+
+def validate_entries(entries):
+    _require_regular(entries, "sbin/init", executable=True)
+    if "bin/sh" not in entries or not stat.S_ISLNK(entries["bin/sh"][0]):
+        raise ValueError("The mini rootfs has no BusyBox /bin/sh symlink")
+    if "dev/console" not in entries or not stat.S_ISCHR(entries["dev/console"][0]):
+        raise ValueError("The mini rootfs has no /dev/console device")
+    if entries["dev/console"][5:] != (5, 1):
+        raise ValueError("Wrong /dev/console major/minor")
+
+    for path in ("lib/firmware/NPE-B", "etc/udhcpc.script",
+                 "sbin/ram-login", "sbin/read-factory-mac", "sbin/wait-crng"):
+        _require_regular(entries, path)
+    for path in ("etc/udhcpc.script", "sbin/ram-login",
+                 "sbin/read-factory-mac", "sbin/wait-crng"):
+        _require_regular(entries, path, executable=True)
+
+    if "dev/ptmx" not in entries or not stat.S_ISLNK(entries["dev/ptmx"][0]):
+        raise ValueError("USB inspection rootfs missing /dev/ptmx symlink")
+    if entries["dev/ptmx"][4] != b"pts/ptmx":
+        raise ValueError("Wrong /dev/ptmx symlink target")
+    if "dev/pts" not in entries or not stat.S_ISDIR(entries["dev/pts"][0]):
+        raise ValueError("USB inspection rootfs missing /dev/pts")
+
+    _require_block(entries, "dev/sda", 8, 0)
+    _require_block(entries, "dev/sda1", 8, 1)
+    if "mnt/usb" not in entries or not stat.S_ISDIR(entries["mnt/usb"][0]):
+        raise ValueError("USB inspection rootfs missing /mnt/usb")
+    _require_regular(entries, "sbin/inspect-usb-readonly", executable=True)
+
+    helper = entries["sbin/inspect-usb-readonly"][4]
+    required = (
+        b"mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
+        EXPECTED_USB_SERIAL.encode(), EXPECTED_LABEL.encode(), EXPECTED_UUID.encode(),
+    )
+    for marker in required:
+        if marker not in helper:
+            raise ValueError(f"Inspection helper missing required literal: {marker!r}")
+    for forbidden in (b"mount -o rw", b"remount", b"mkfs", b"fsck",
+                      b"pivot_root", b"switch_root", b"chroot", b"dd of=",
+                      b"/dev/mtd", b"flash_erase", b"fis write", b"fis erase"):
+        if forbidden in helper:
+            raise ValueError(f"Inspection helper contains forbidden operation: {forbidden!r}")
+
+
+def make_initramfs(archive_path):
+    entries = {}
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for item in archive:
+            name = item.name.removeprefix("./").rstrip("/")
+            if not name or name == ".":
+                continue
+            if item.isdir():
+                mode, data = stat.S_IFDIR | item.mode, b""
+                major = minor = 0
+            elif item.isfile() or item.islnk():
+                source = archive.extractfile(item)
+                if source is None:
+                    raise ValueError(f"Cannot read {item.name}")
+                mode, data = stat.S_IFREG | item.mode, source.read()
+                major = minor = 0
+            elif item.issym():
+                mode, data = stat.S_IFLNK | item.mode, item.linkname.encode("utf-8")
+                major = minor = 0
+            elif item.ischr():
+                mode, data = stat.S_IFCHR | item.mode, b""
+                major, minor = item.devmajor, item.devminor
+            elif item.isblk():
+                mode, data = stat.S_IFBLK | item.mode, b""
+                major, minor = item.devmajor, item.devminor
+            else:
+                raise ValueError(f"Unsupported tar member {item.name}: {item.type!r}")
+            entries[name] = (mode, item.uid, item.gid, 0, data, major, minor)
+
+    validate_entries(entries)
+    entries["init"] = entries["sbin/init"]
+
+    stream = io.BytesIO()
+    for inode, (name, values) in enumerate(sorted(entries.items()), start=1):
+        write_newc_entry(stream, inode, name, *values)
+    write_newc_entry(stream, len(entries) + 1, "TRAILER!!!", 0, 0, 0, 0, b"")
+    result = stream.getvalue()
+    if len(result) >= 0x00100000:
+        raise ValueError("Initramfs exceeds 1 MiB reserved RAM window")
+    return result, entries
+
+
+def cpio_listing(entries):
+    kind = {
+        stat.S_IFDIR: "dir", stat.S_IFREG: "file", stat.S_IFLNK: "symlink",
+        stat.S_IFCHR: "char", stat.S_IFBLK: "block",
+    }
+    lines = []
+    for name, (mode, uid, gid, _mtime, data, major, minor) in sorted(entries.items()):
+        entry_kind = kind.get(stat.S_IFMT(mode), "unknown")
+        device = f" {major}:{minor}" if entry_kind in ("char", "block") else ""
+        lines.append(
+            f"{entry_kind:7s} {stat.S_IMODE(mode):04o} {uid}:{gid} {len(data):8d}{device} {name}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def find_appended_dtb(raw):
+    candidates = []
+    start = 0
+    while True:
+        pos = raw.find(FDT_MAGIC, start)
+        if pos < 0:
+            break
+        if pos + 8 <= len(raw):
+            total = struct.unpack_from(">I", raw, pos + 4)[0]
+            if 64 <= total <= 131072 and pos + total == len(raw):
+                candidates.append((pos, total))
+        start = pos + 1
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one appended DTB ending at EOF; found {candidates}")
+    return candidates[0]
+
+
+def measure_decompressed_kernel(raw):
+    candidates = []
+    start = 0
+    while True:
+        pos = raw.find(XZ_MAGIC, start)
+        if pos < 0:
+            break
+        try:
+            dec = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+            image = dec.decompress(raw[pos:])
+            if dec.eof and len(image) > 1_000_000:
+                candidates.append((pos, len(image), len(raw) - len(dec.unused_data)))
+        except lzma.LZMAError:
+            pass
+        start = pos + 1
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one XZ-compressed kernel image; found {candidates}")
+    return candidates[0]
+
+
+def posix_cksum(path):
+    fields = subprocess.check_output(["cksum", str(path)], text=True).split()
+    if len(fields) < 2:
+        raise ValueError(f"Unexpected cksum output for {path}")
+    return int(fields[0]), int(fields[1])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--mini-rootfs", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+
+    raw = args.kernel.read_bytes()
+    rootfs = args.mini_rootfs.read_bytes()
+    if len(raw) != KERNEL_SIZE or digest(raw) != KERNEL_SHA256:
+        raise ValueError("Kernel does not match the published extracted 2025 image")
+    if not rootfs:
+        raise ValueError("USB inspection rootfs archive is empty")
+
+    cpio, entries = make_initramfs(args.mini_rootfs)
+    initramfs_end = INITRAMFS_BASE + len(cpio)
+    if not (INITRAMFS_BASE >= KERNEL_BASE + 0x00400000 and
+            initramfs_end < INITRAMFS_BASE + 0x00100000 and
+            initramfs_end < REDBOOT_FREE_END):
+        raise ValueError("RAM load windows overlap or exceed RedBoot free RAM")
+
+    dtb_offset, dtb_size = find_appended_dtb(raw)
+    xz_offset, uncompressed_size, xz_end = measure_decompressed_kernel(raw[:dtb_offset])
+    if 0x00008000 + uncompressed_size + 0x00200000 >= KERNEL_BASE:
+        raise ValueError("Decompressed kernel plus 2 MiB guard overlaps zImage load")
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    cpio_path = args.out / "nslu2-usb-inspection-initramfs.cpio"
+    kernel_path = args.out / "nslu2-usb-inspection-kernel.bin"
+    cpio_path.write_bytes(cpio)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        dtb_path = Path(tmp) / "nslu2.dtb"
+        dtb_path.write_bytes(raw[dtb_offset:])
+        for property_name, value in (("linux,initrd-start", INITRAMFS_BASE),
+                                     ("linux,initrd-end", initramfs_end)):
+            subprocess.run(["fdtput", "-t", "x", str(dtb_path), "/chosen",
+                            property_name, f"0x{value:08x}"], check=True)
+            observed = subprocess.check_output(
+                ["fdtget", "-t", "x", str(dtb_path), "/chosen", property_name],
+                text=True,
+            ).strip()
+            if int(observed, 16) != value:
+                raise ValueError(f"DTB property {property_name} verification failed")
+        patched_dtb = dtb_path.read_bytes()
+        patched = raw[:dtb_offset] + patched_dtb
+
+    patched_dtb_offset, patched_dtb_size = find_appended_dtb(patched)
+    if patched_dtb_offset != dtb_offset or len(patched) >= 0x00400000:
+        raise ValueError("Patched kernel exceeded the 4 MiB load window")
+    kernel_path.write_bytes(patched)
+
+    cpio_sum, cpio_bytes = posix_cksum(cpio_path)
+    kernel_sum, kernel_bytes = posix_cksum(kernel_path)
+    if cpio_bytes != len(cpio) or kernel_bytes != len(patched):
+        raise ValueError("POSIX cksum byte count mismatch")
+
+    cpio_sha = digest(cpio)
+    kernel_sha = digest(patched)
+    sha256_text = (
+        f"{cpio_sha}  {cpio_path.name}\n"
+        f"{kernel_sha}  {kernel_path.name}\n"
+    )
+    posix_text = (
+        f"{cpio_sum} {cpio_bytes} {cpio_path.name}\n"
+        f"{kernel_sum} {kernel_bytes} {kernel_path.name}\n"
+    )
+    (args.out / "sha256.txt").write_text(sha256_text)
+    (args.out / "posix-cksum.txt").write_text(posix_text)
+    (args.out / "cpio-list.txt").write_text(cpio_listing(entries))
+
+    manifest_data = {
+        "warning": "RAM/TFTP read-only inspection candidate; never flash",
+        "source_kernel": {
+            "path": str(args.kernel), "bytes": len(raw), "sha256": digest(raw),
+        },
+        "source_rootfs": {
+            "path": str(args.mini_rootfs), "sha256": digest(rootfs),
+        },
+        "kernel_image": {
+            "file": kernel_path.name, "load": KERNEL_BASE,
+            "end": KERNEL_BASE + len(patched), "bytes": len(patched),
+            "sha256": kernel_sha, "posix_cksum": kernel_sum,
+        },
+        "initramfs": {
+            "file": cpio_path.name, "load": INITRAMFS_BASE,
+            "end": initramfs_end, "bytes": len(cpio),
+            "sha256": cpio_sha, "posix_cksum": cpio_sum,
+        },
+        "compressed_kernel": {
+            "xz_offset": xz_offset, "xz_end": xz_end,
+            "decompressed_bytes": uncompressed_size,
+        },
+        "appended_dtb": {
+            "offset": patched_dtb_offset, "bytes": patched_dtb_size,
+            "linux_initrd_start": INITRAMFS_BASE,
+            "linux_initrd_end": initramfs_end,
+        },
+        "expected_usb": {
+            "serial": EXPECTED_USB_SERIAL, "label": EXPECTED_LABEL,
+            "uuid": EXPECTED_UUID, "type": "ext4",
+            "disk": {"path": "/dev/sda", "major": 8, "minor": 0},
+            "partition": {"path": "/dev/sda1", "major": 8, "minor": 1},
+        },
+    }
+    (args.out / "manifest.json").write_text(
+        json.dumps(manifest_data, indent=2, sort_keys=True) + "\n"
+    )
+
+    manifest = "\n".join([
+        "RAM/TFTP read-only NSLU2 USB inspection probe; never flash these files.",
+        "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
+        f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
+        f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
+        f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
+        f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
+        f"Appended DTB: offset {patched_dtb_offset:#x}, size {patched_dtb_size} bytes",
+        f"CPIO load: {INITRAMFS_BASE:#010x}-{initramfs_end - 1:#010x} ({len(cpio)} bytes; {len(cpio):#010x})",
+        f"Kernel load: {KERNEL_BASE:#010x}-{KERNEL_BASE + len(patched) - 1:#010x} ({len(patched)} bytes; {len(patched):#010x})",
+        f"{cpio_path.name}: sha256 {cpio_sha}; POSIX cksum {cpio_sum} {cpio_bytes}",
+        f"{kernel_path.name}: sha256 {kernel_sha}; POSIX cksum {kernel_sum} {kernel_bytes}",
+        "Load CPIO first, kernel last; use exec 0x01000000 only after both RedBoot checksums match.",
+    ]) + "\n"
+    (args.out / "manifest.txt").write_text(manifest)
+    print(manifest, end="")
+
+
+if __name__ == "__main__":
+    main()
