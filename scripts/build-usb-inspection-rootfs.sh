@@ -249,6 +249,11 @@ else
   dmesg
   while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: devpts failed'; done
 fi
+if ifconfig lo 127.0.0.1 up; then
+  echo 'NSLU2_NET_LOOPBACK_OK: 127.0.0.1/8'
+else
+  echo 'NSLU2_NET_LOOPBACK_FAILED'
+fi
 factory_mac_fatal() {
   echo "NSLU2_NET_FACTORY_MAC_FATAL: $*"
   dmesg
@@ -468,6 +473,21 @@ done
 [ "$serial_matches" = 1 ] || fail 'expected USB serial not present'
 echo 'NSLU2_USB_ENUM_OK'
 
+partition_matches=0
+for part_path in /sys/class/block/sda[0-9]*; do
+  [ -e "$part_path" ] || continue
+  case "$part_path" in
+    */sda1)
+      [ "$(cat "$part_path/partition" 2>/dev/null)" = 1 ] ||
+        fail 'sda1 partition number mismatch'
+      partition_matches=$((partition_matches + 1))
+      ;;
+    *) fail "unexpected partition: $part_path" ;;
+  esac
+done
+[ "$partition_matches" = 1 ] || fail 'expected exactly one partition: sda1'
+echo 'NSLU2_USB_PARTITION_MAP_OK'
+
 blkid_output="$(blkid /dev/sda1 2>/dev/null)" ||
   fail 'blkid could not identify /dev/sda1'
 case "$blkid_output" in
@@ -498,6 +518,12 @@ blockdev --setro /dev/sda1 ||
   fail '/dev/sda1 block-layer read-only verification failed'
 echo 'NSLU2_USB_BLOCK_RO_OK'
 
+if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then
+  echo 'NSLU2_USB_READ_SAMPLE_OK: bytes=8388608'
+else
+  fail '8 MiB block-read sample failed'
+fi
+
 mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb ||
   fail 'ro,noload mount failed'
 mounted=1
@@ -505,20 +531,85 @@ grep -q '^/dev/sda1 /mnt/usb ext4 ro,' /proc/mounts ||
   fail 'mounted filesystem is not recorded read-only'
 echo 'NSLU2_USB_MOUNT_RO_OK'
 
+mount_options="$(
+  grep '^/dev/sda1 /mnt/usb ext4 ' /proc/mounts |
+    head -n 1 | tr -s ' ' | cut -d ' ' -f 4
+)"
+case ",$mount_options," in
+  *,ro,*) ;;
+  *) fail 'ro mount option is missing' ;;
+esac
+case ",$mount_options," in
+  *,norecovery,*) ;;
+  *) fail 'norecovery mount option is missing' ;;
+esac
+[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda lost block-layer read-only state after mount'
+[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda1 lost block-layer read-only state after mount'
+echo "NSLU2_USB_MOUNT_POLICY_OK: options=$mount_options"
+
+if dmesg | grep -Fq 'orphan cleanup on readonly fs'; then
+  fail 'ext4 performed orphan cleanup on a writable block device'
+fi
+echo 'NSLU2_USB_NO_ORPHAN_WRITE_OK'
+
+if dmesg | grep -Eiq \
+    'Buffer I/O error on dev sda|I/O error.*(dev )?sda|EXT4-fs (error|warning).*(sda1|device sda1)'; then
+  fail 'kernel reported a USB, block, or ext4 error for sda'
+fi
+echo 'NSLU2_USB_KERNEL_ERRORS_OK'
+
 for required in \
   /mnt/usb/sbin/init \
   /mnt/usb/lib/firmware/NPE-B \
   /mnt/usb/bin/config_generate \
-  /mnt/usb/etc/board.d/02_network; do
+  /mnt/usb/etc/board.d/02_network \
+  /mnt/usb/etc/openwrt_release; do
   [ -e "$required" ] || fail "required path missing: $required"
   ls -ld "$required"
 done
+[ -x /mnt/usb/sbin/init ] || fail '/sbin/init is not executable'
+[ -s /mnt/usb/lib/firmware/NPE-B ] || fail 'NPE-B firmware is empty'
+[ -x /mnt/usb/bin/config_generate ] || fail '/bin/config_generate is not executable'
+[ -r /mnt/usb/etc/board.d/02_network ] ||
+  fail '/etc/board.d/02_network is not readable'
+[ -r /mnt/usb/etc/openwrt_release ] ||
+  fail '/etc/openwrt_release is not readable'
 echo 'NSLU2_USB_FILES_OK'
+
+grep -Fq 'linksys,nslu2' /mnt/usb/etc/board.d/02_network ||
+  fail 'OpenWrt network generator lacks linksys,nslu2'
+grep -Fq 'ucidef_set_interface_lan "eth0" "dhcp"' \
+  /mnt/usb/etc/board.d/02_network ||
+  fail 'OpenWrt network generator does not select DHCP on eth0'
+cat /mnt/usb/etc/openwrt_release
+echo 'NSLU2_USB_NETWORK_CONFIG_OK'
+
+(
+  cd /mnt/usb &&
+    sha256sum -c /etc/nslu2-expected-rootfs.sha256
+) || fail 'pinned OpenWrt root hashes mismatch'
+echo 'NSLU2_USB_HASHES_OK'
+
+echo 'NSLU2_USB_DF_BEGIN'
+df -k /mnt/usb
+available_kib="$(df -k /mnt/usb | tail -n 1 | tr -s ' ' | cut -d ' ' -f 4)"
+case "$available_kib" in
+  ''|*[!0-9]*) fail "could not parse free space: ${available_kib:-missing}" ;;
+esac
+[ "$available_kib" -ge 262144 ] ||
+  fail "insufficient free space: available_kib=$available_kib minimum_kib=262144"
+echo "NSLU2_USB_SPACE_OK: available_kib=$available_kib"
 
 umount /mnt/usb || fail 'unmount failed'
 mounted=0
 grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/mnt/usb remains mounted'
+[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda lost block-layer read-only state after unmount'
+[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+  fail '/dev/sda1 lost block-layer read-only state after unmount'
 sync
 trap - EXIT HUP INT TERM
 echo 'NSLU2_USB_UNMOUNT_OK'
@@ -541,6 +632,24 @@ test "$(readlink "$stage/dev/ptmx")" = pts/ptmx
 archive="$repo_root/out/mini-os/openwrt-2025/rootfs.tar.gz"
 archive_sha=f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97
 printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c -
+expected_rootfs_manifest="$stage/etc/nslu2-expected-rootfs.sha256"
+: > "$expected_rootfs_manifest"
+for expected_path in \
+  lib/firmware/NPE-B \
+  bin/config_generate \
+  etc/board.d/02_network \
+  etc/openwrt_release; do
+  archive_entry="$(
+    tar -tzf "$archive" |
+      awk -v path="$expected_path" \
+        '$0==path || $0=="./" path { found=$0 } END { print found }'
+  )"
+  test -n "$archive_entry"
+  expected_digest="$(tar -xOzf "$archive" "$archive_entry" | sha256sum | cut -d ' ' -f 1)"
+  test "${#expected_digest}" -eq 64
+  printf '%s  %s\n' "$expected_digest" "$expected_path" >> "$expected_rootfs_manifest"
+done
+test "$(wc -l < "$expected_rootfs_manifest")" -eq 4
 firmware_entry="$(tar -tzf "$archive" | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
 test -n "$firmware_entry"
 tar -xOzf "$archive" "$firmware_entry" > "$stage/lib/firmware/NPE-B"
@@ -554,9 +663,16 @@ test -x "$stage/sbin/nslu2-test-ram"
 test -x "$stage/sbin/nslu2-test"
 test -x "$stage/sbin/nslu2-buttond"
 test -x "$stage/sbin/nslu2-shutdown"
+test -s "$stage/etc/nslu2-expected-rootfs.sha256"
+test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 4
 sh -n "$stage/sbin/nslu2-test-ram"
 sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
+python3 "$repo_root/scripts/validate-diagnostic-suite.py" \
+  "$stage/sbin/nslu2-test-ram" "$stage/sbin/nslu2-test"
+python3 "$repo_root/scripts/validate-inspection-helper.py" \
+  "$stage/sbin/inspect-usb-readonly" \
+  "$stage/etc/nslu2-expected-rootfs.sha256"
 test "$(grep -Fc '/sbin/nslu2-test-ram' "$stage/sbin/init")" -eq 1
 ! grep -Fq '/sbin/nslu2-test disk' "$stage/sbin/init"
 ! grep -Fq '/sbin/nslu2-test all' "$stage/sbin/init"
@@ -659,3 +775,4 @@ cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' \
   "$out/nslu2-buttond-elf-header.txt"
+
