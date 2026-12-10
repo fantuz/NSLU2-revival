@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Static safety and coverage checks for the combined NSLU2 diagnostics."""
+
+from pathlib import Path
+import re
+import sys
+
+
+RAM_SECTIONS = (
+    "ram.service-readiness", "ram.free", "ram.uptime", "ram.processes", "ram.ip-address",
+    "ram.ip-route", "ram.ip-neigh", "ram.listeners", "ram.platform-power",
+    "ram.button", "ram.pci", "ram.usb", "ram.leds", "ram.rtc",
+    "ram.mtd-metadata", "ram.nvmem-metadata",
+)
+RAM_HARDWARE_LITERALS = (
+    "gpio-controller", "gpio-poweroff-driver", "button-backend",
+    "telnet-listener-socket", "eth0-driver", "loopback-device",
+    "loopback-ipv4", "pci-usb-controllers", "usb-root-hubs count=3",
+    "leds-gpio", "led-status-trigger", "mtd-sysconf-nvmem", "mtd-layout",
+    "nvmem-layout", "rtc-i2c-client", "rtc-x1205",
+    "service-abi", "NSLU2_SERVICE_PLATFORM",
+    "check_mtd_layout_entry 0 'RedBoot' 262144",
+    "check_mtd_layout_entry 1 'SysConf' 131072",
+    "check_mtd_layout_entry 2 'Loader' 131072",
+    "check_mtd_layout_entry 3 'Kernel' 1441792",
+    "check_mtd_layout_entry 4 'Ramdisk' 6291456",
+    "check_mtd_layout_entry 5 'FIS directory' 131072",
+)
+FORBIDDEN_COMMAND = re.compile(
+    r"(?:^|[;&|()]\s*|!\s*|\b(?:if|elif|then|else|do|while|until)\s+)"
+    r"(?:busybox\s+)?(?:mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|"
+    r"sfdisk|mkfs|fsck|flash_erase|nandwrite|chroot|pivot_root|switch_root|"
+    r"reboot|poweroff|halt)(?:\s|$)"
+)
+
+
+def fail(message):
+    raise SystemExit(f"diagnostic-suite validation failed: {message}")
+
+
+def validate_ram(ram):
+    required_markers = (
+        "NSLU2_TEST_BEGIN: suite=ram",
+        "NSLU2_TEST_PASS: ram.",
+        "NSLU2_TEST_FAIL: ram.",
+        "NSLU2_TEST_WARN: ram.",
+        "NSLU2_TEST_INFO: ram.",
+        "NSLU2_TEST_RESULT: suite=ram status=PASS",
+        "NSLU2_TEST_RESULT: suite=ram status=FAIL",
+        "NSLU2_TEST_COMPLETE: suite=ram",
+        "NSLU2_TEST_FAILED: suite=ram",
+    )
+    for marker in required_markers:
+        if ram.count(marker) != 1:
+            fail(f"RAM marker missing or duplicated: {marker}")
+    for literal in RAM_HARDWARE_LITERALS:
+        if literal not in ram:
+            fail(f"RAM hardware assertion missing: {literal}")
+
+    offsets = []
+    for section in RAM_SECTIONS:
+        literal = f"NSLU2_TEST_SECTION: {section}"
+        if ram.count(literal) != 1:
+            fail(f"RAM section missing or duplicated: {section}")
+        offsets.append(ram.index(literal))
+    if offsets != sorted(offsets):
+        fail("RAM sections are out of order")
+    if not (
+        ram.index("NSLU2_TEST_BEGIN: suite=ram") < offsets[0]
+        < ram.index("NSLU2_TEST_RESULT: suite=ram status=PASS")
+        < ram.index("NSLU2_TEST_COMPLETE: suite=ram")
+        < ram.index("NSLU2_TEST_RESULT: suite=ram status=FAIL")
+        < ram.index("NSLU2_TEST_FAILED: suite=ram")
+    ):
+        fail("RAM terminal marker ordering is invalid")
+
+    for forbidden in ("/dev/sd", "/dev/mtd", "--setrw",
+                      "/sbin/inspect-usb-readonly"):
+        if forbidden in ram:
+            fail(f"RAM helper contains forbidden path/literal: {forbidden}")
+    for raw_line in ram.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if FORBIDDEN_COMMAND.search(line):
+            fail(f"RAM helper invokes forbidden command: {line!r}")
+        if re.search(r">\s*/sys(?:/|$)|\btee\s+/sys(?:/|$)", line):
+            fail(f"RAM helper writes sysfs: {line!r}")
+
+
+def validate_dispatcher(dispatcher):
+    if dispatcher.count("/sbin/nslu2-test-ram") != 1:
+        fail("dispatcher must delegate RAM exactly once")
+    if dispatcher.count("/sbin/inspect-usb-readonly") != 1:
+        fail("dispatcher must delegate guarded disk inspection exactly once")
+    if dispatcher.count("blockdev --getro") != 2:
+        fail("dispatcher must verify both post-helper block RO flags")
+    for forbidden in (
+        "--setrw", "blockdev --setro", "mount -t", "umount ", "mkfs",
+        "fsck", "/dev/mtd", "flash_erase", "nandwrite",
+    ):
+        if forbidden in dispatcher:
+            fail(f"dispatcher bypasses guarded helper: {forbidden}")
+
+    disk_match = re.search(r"run_disk\(\) \{(.*?)\n\}\n\ncase", dispatcher, re.S)
+    if disk_match is None:
+        fail("cannot isolate run_disk function")
+    disk = disk_match.group(1)
+    disk_required = (
+        "NSLU2_TEST_BEGIN: suite=disk",
+        "/sbin/inspect-usb-readonly",
+        "NSLU2_TEST_FAIL: disk.guarded-helper",
+        "NSLU2_TEST_PASS: disk.guarded-helper",
+        "NSLU2_TEST_PASS: disk.block-readonly",
+        "NSLU2_TEST_FAIL: disk.block-readonly",
+        "NSLU2_TEST_FAIL: disk.clean-unmount",
+        "NSLU2_TEST_PASS: disk.clean-unmount",
+        "NSLU2_TEST_RESULT: suite=disk status=PASS",
+        "NSLU2_TEST_COMPLETE: suite=disk",
+        "NSLU2_TEST_RESULT: suite=disk status=FAIL",
+        "NSLU2_TEST_FAILED: suite=disk",
+    )
+    for literal in disk_required:
+        if disk.count(literal) != 1:
+            fail(f"disk dispatcher literal missing or duplicated: {literal}")
+    for device, suffix in (("/dev/sda", r"(?![0-9])"), ("/dev/sda1", r"\b")):
+        matches = re.findall(rf"blockdev --getro {re.escape(device)}{suffix}", disk)
+        if len(matches) != 1:
+            fail(f"disk dispatcher getro count is wrong for {device}")
+    if not (
+        disk.index("NSLU2_TEST_BEGIN: suite=disk")
+        < disk.index("/sbin/inspect-usb-readonly")
+        < disk.index("blockdev --getro /dev/sda")
+        < disk.index("NSLU2_TEST_RESULT: suite=disk status=PASS")
+        < disk.index("NSLU2_TEST_COMPLETE: suite=disk")
+        < disk.index("NSLU2_TEST_RESULT: suite=disk status=FAIL")
+        < disk.index("NSLU2_TEST_FAILED: suite=disk")
+    ):
+        fail("disk dispatcher ordering is invalid")
+
+    all_match = re.search(r"\n  all\)(.*?)\n  \*\) usage", dispatcher, re.S)
+    if all_match is None:
+        fail("cannot isolate all-mode case")
+    all_mode = all_match.group(1)
+    all_required = (
+        "NSLU2_TEST_BEGIN: suite=all", "run_ram", "NSLU2_TEST_SKIP: disk",
+        "run_disk", "NSLU2_TEST_RESULT: suite=all status=FAIL stage=ram",
+        "NSLU2_TEST_RESULT: suite=all status=FAIL stage=disk",
+        "NSLU2_TEST_RESULT: suite=all status=PASS",
+        "NSLU2_TEST_COMPLETE: suite=all", "NSLU2_TEST_FAILED: suite=all",
+    )
+    for literal in all_required:
+        if literal not in all_mode:
+            fail(f"all-mode literal missing: {literal}")
+    if not all_mode.index("run_ram") < all_mode.index("run_disk"):
+        fail("all mode does not run RAM before disk")
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: validate-diagnostic-suite.py RAM_HELPER DISPATCHER")
+    validate_ram(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    validate_dispatcher(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    print("NSLU2_DIAGNOSTIC_SUITE_VALIDATION_OK")
+
+
+if __name__ == "__main__":
+    main()

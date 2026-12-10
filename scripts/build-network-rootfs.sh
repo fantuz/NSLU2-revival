@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # RAM-only NSLU2 network diagnostic image. Build a static BusyBox with
-# DHCP, a static fallback address, and a token-gated temporary Telnet shell.
-# No key, flash partition, or running device is modified here.
+# factory-MAC recovery, DHCP, a static fallback address, a CRNG readiness gate,
+# and a token-gated temporary Telnet shell. No key, flash partition, or running
+# device is modified here.
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="$repo_root/out/network-rootfs"
@@ -56,7 +57,7 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
@@ -74,7 +75,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -92,6 +93,10 @@ test -L "$work/rootfs/bin/sh"
 stage="$work/rootfs"
 mkdir -p "$stage/sbin" "$stage/etc" "$stage/dev/pts" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root" "$stage/lib/firmware"
 rm -f "$stage/sbin/init"
+install -m 0755 "$repo_root/scripts/read-factory-mac.sh" "$stage/sbin/read-factory-mac"
+install -m 0755 "$repo_root/scripts/wait-crng.sh" "$stage/sbin/wait-crng"
+sh -n "$stage/sbin/read-factory-mac"
+sh -n "$stage/sbin/wait-crng"
 cat > "$stage/sbin/init" <<'EOF'
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -115,6 +120,33 @@ else
   dmesg
   while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: devpts failed'; done
 fi
+factory_mac_fatal() {
+  echo "NSLU2_NET_FACTORY_MAC_FATAL: $*"
+  dmesg
+  while :; do
+    sleep 30
+    echo 'NSLU2_NET_HEARTBEAT: factory MAC fatal; DHCP and Telnet disabled'
+  done
+}
+
+factory_mac=
+factory_mac="$(/sbin/read-factory-mac)" ||
+  factory_mac_fatal 'RedBoot factory address missing or invalid'
+echo "NSLU2_NET_FACTORY_MAC_READ: $factory_mac"
+
+# The address must be replaced and verified while eth0 is still down. Only
+# after that verification may the NPE firmware be started or DHCP be sent.
+ifconfig eth0 down ||
+  factory_mac_fatal 'could not keep eth0 down before address assignment'
+ifconfig eth0 hw ether "$factory_mac" ||
+  factory_mac_fatal 'ifconfig rejected the factory address'
+observed_mac="$(cat /sys/class/net/eth0/address 2>/dev/null)" || observed_mac=
+case "$observed_mac" in
+  "$factory_mac") ;;
+  *) factory_mac_fatal "verification mismatch expected=$factory_mac observed=$observed_mac" ;;
+esac
+echo "NSLU2_NET_FACTORY_MAC_APPLIED: $observed_mac"
+
 # Bringing eth0 up is what makes the ixp4xx driver load NPE-B.
 if ifconfig eth0 0.0.0.0 up; then
   echo 'NSLU2_NET_ETH0_UP'
@@ -152,10 +184,23 @@ echo 'NSLU2_NET_CARRIER:'
 cat /sys/class/net/eth0/carrier
 echo 'NSLU2_NET_OPERSTATE:'
 cat /sys/class/net/eth0/operstate
+crng_fatal() {
+  echo 'NSLU2_NET_CRNG_FATAL: readiness gate failed; token and Telnet disabled'
+  dmesg
+  while :; do
+    sleep 30
+    echo 'NSLU2_NET_HEARTBEAT: CRNG fatal; token and Telnet disabled'
+  done
+}
+if /sbin/wait-crng; then
+  :
+else
+  crng_fatal
+fi
 IFS= read -r token </proc/sys/kernel/random/uuid || token=
 case "$token" in
   '')
-    echo 'NSLU2_NET_TOKEN_FAILED: no random UUID; Telnet disabled'
+    echo 'NSLU2_NET_TOKEN_FAILED: no random UUID after CRNG readiness; Telnet disabled'
     while :; do sleep 30; echo 'NSLU2_NET_HEARTBEAT: token failed'; done
     ;;
 esac
@@ -245,6 +290,8 @@ test -s "$stage/lib/firmware/NPE-B"
 sha256sum "$stage/lib/firmware/NPE-B" > "$out/npe-b.sha256"
 chmod 1777 "$stage/tmp"
 test -x "$stage/sbin/init"
+test -x "$stage/sbin/read-factory-mac"
+test -x "$stage/sbin/wait-crng"
 test -c "$stage/dev/console"
 
 cp "$src/busybox" "$out/busybox"

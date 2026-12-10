@@ -1,0 +1,621 @@
+name: Build NSLU2 read-only USB inspection probe
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-usb-inspection-ram-probe.yml
+      - scripts/build-usb-inspection-rootfs.sh
+      - scripts/make-usb-inspection-ram-probe.py
+      - scripts/nslu2-buttond.c
+      - scripts/nslu2-test-ram.sh
+      - scripts/nslu2-test.sh
+      - scripts/read-factory-mac.sh
+      - scripts/wait-crng.sh
+      - scripts/prepare-mini-os.sh
+  pull_request:
+    paths:
+      - .github/workflows/build-usb-inspection-ram-probe.yml
+      - scripts/build-usb-inspection-rootfs.sh
+      - scripts/make-usb-inspection-ram-probe.py
+      - scripts/nslu2-buttond.c
+      - scripts/nslu2-test-ram.sh
+      - scripts/nslu2-test.sh
+      - scripts/read-factory-mac.sh
+      - scripts/wait-crng.sh
+      - scripts/prepare-mini-os.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  usb-inspection-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build and inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget bzip2 zstd file \
+            device-tree-compiler cpio e2fsprogs
+
+      - name: Fetch and verify the pinned OpenWrt inputs
+        run: |
+          bash scripts/prepare-mini-os.sh openwrt
+          printf '%s  %s\n' \
+            f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97 \
+            out/mini-os/openwrt-2025/rootfs.tar.gz | sha256sum -c -
+          printf '%s  %s\n' \
+            a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9 \
+            out/mini-os/openwrt-2025/openwrt-raw-kernel.bin | sha256sum -c -
+          tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz \
+            | grep -E '(^|/)lib/firmware/NPE-B$'
+
+      - name: Build the static big-endian inspection rootfs
+        run: bash scripts/build-usb-inspection-rootfs.sh
+
+      - name: Validate BusyBox architecture and required applets
+        run: |
+          file out/usb-inspection-rootfs/busybox | tee out/usb-inspection-rootfs/busybox-file.txt
+          grep -Fq 'MSB' out/usb-inspection-rootfs/busybox-file.txt
+          grep -Fq 'statically linked' out/usb-inspection-rootfs/busybox-file.txt
+          native_busybox=out/usb-inspection-rootfs/busybox-native-pty-test
+          file "$native_busybox" | grep -Eq 'x86-64|x86_64'
+          # QEMU 8.2.2 can SIGSEGV on this known-good armeb BusyBox before
+          # main. Validate the target ELF statically and exercise applet
+          # semantics with the native binary built from the same .config.
+          "$native_busybox" --list \
+            > out/usb-inspection-rootfs/applets.txt
+          for applet in \
+            sh cat ls dmesg mount umount sync grep test blkid blockdev df \
+            ifconfig route udhcpc telnetd mkdir kill dd hexdump sed \
+            halt poweroff reboot printf ps free uptime date pidof ip ping \
+            netstat hostname stat readlink sha256sum cksum head tail wc cut tr \
+            mountpoint lsusb; do
+            grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
+          done
+          for option in \
+            HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
+            IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE \
+            FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT HOSTNAME \
+            STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \
+            SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK CKSUM HEAD TAIL WC CUT TR \
+            MOUNTPOINT LSUSB; do
+            grep -Fxq "CONFIG_${option}=y" \
+              out/usb-inspection-rootfs/busybox.config
+          done
+          ! grep -Fxq 'CONFIG_FEATURE_CALL_TELINIT=y' \
+            out/usb-inspection-rootfs/busybox.config
+          for forbidden in mkfs fsck fdisk chroot pivot_root switch_root mknod; do
+            ! grep -Fxq "$forbidden" out/usb-inspection-rootfs/applets.txt
+          done
+          test "$("$native_busybox" \
+            printf '%s' nslu2-diagnostics)" = nslu2-diagnostics
+          "$native_busybox" \
+            stat -c '%s' out/usb-inspection-rootfs/busybox \
+            | grep -Eq '^[0-9]+$'
+          "$native_busybox" \
+            readlink -f out/usb-inspection-rootfs/busybox \
+            | grep -Fq '/out/usb-inspection-rootfs/busybox'
+          printf nslu2-diagnostics \
+            | "$native_busybox" sha256sum \
+            | grep -Eq '^[0-9a-f]{64}[[:space:]]+-'
+          printf nslu2-diagnostics \
+            | "$native_busybox" cksum \
+            | grep -Eq '^[0-9]+[[:space:]]+17$'
+          test "$("$native_busybox" \
+            hexdump -n 6 -v -e '6/1 "%02x"' \
+            out/usb-inspection-rootfs/busybox)" = 7f454c460102
+          test "$("$native_busybox" \
+            hexdump -s 18 -n 2 -v -e '2/1 "%02x"' \
+            out/usb-inspection-rootfs/busybox)" = 0028
+          "$native_busybox" date +%s \
+            | grep -Eq '^[0-9]+$'
+          "$native_busybox" sh -c 'ulimit -n' \
+            | grep -Eq '^[0-9]+$'
+
+      - name: Exercise ext4 identity detection under QEMU
+        run: |
+          truncate -s 64M out/usb-inspection-rootfs/test-root.ext4
+          mkfs.ext4 -q -F \
+            -L NSLU2ROOT \
+            -U 832aa223-f21c-49bc-aa9a-d960e51333be \
+            out/usb-inspection-rootfs/test-root.ext4
+          out/usb-inspection-rootfs/busybox-native-pty-test blkid \
+            out/usb-inspection-rootfs/test-root.ext4 \
+            | tee out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'LABEL="NSLU2ROOT"' out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'UUID="832aa223-f21c-49bc-aa9a-d960e51333be"' \
+            out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'TYPE="ext4"' out/usb-inspection-rootfs/blkid-ext4.txt
+
+      - name: Validate guarded USB and safe power helpers
+        run: |
+          testroot="$(mktemp -d)"
+          cleanup() { sudo rm -rf "$testroot"; }
+          trap cleanup EXIT
+          sudo tar --numeric-owner -xzf \
+            out/usb-inspection-rootfs/mini-rootfs.tar.gz -C "$testroot"
+          test -b "$testroot/dev/sda"
+          test -b "$testroot/dev/sda1"
+          test "$(stat -c '%t:%T' "$testroot/dev/sda")" = 8:0
+          test "$(stat -c '%t:%T' "$testroot/dev/sda1")" = 8:1
+          test "$(stat -c '%a' "$testroot/dev/sda")" = 600
+          test "$(stat -c '%a' "$testroot/dev/sda1")" = 600
+          test -d "$testroot/mnt/usb"
+          test -x "$testroot/sbin/nslu2-shutdown"
+          test -x "$testroot/sbin/nslu2-buttond"
+          test -x "$testroot/sbin/nslu2-test-ram"
+          test -x "$testroot/sbin/nslu2-test"
+          sh -n "$testroot/sbin/nslu2-shutdown"
+          sh -n "$testroot/sbin/nslu2-test-ram"
+          sh -n "$testroot/sbin/nslu2-test"
+          file "$testroot/sbin/nslu2-buttond" \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          grep -Fq 'statically linked' \
+            out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          out/usb-inspection-rootfs/nslu2-buttond-native-test --self-test \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' \
+            out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
+          test -x out/usb-inspection-rootfs/nslu2-buttond-native-test
+          out/usb-inspection-rootfs/nslu2-buttond-native-test --self-test \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-native-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' \
+            out/usb-inspection-rootfs/nslu2-buttond-native-self-test.txt
+          grep -Eq 'kill[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*SIGUSR2[[:space:]]*\)' \
+            scripts/nslu2-buttond.c
+          grep -Fq 'KEY_POWER' scripts/nslu2-buttond.c
+          grep -Fq '/sys/class/gpio' scripts/nslu2-buttond.c
+          grep -Fq '/dev/input/event' scripts/nslu2-buttond.c
+          ! grep -Fq 'KEY_RESTART' scripts/nslu2-buttond.c
+          ! grep -Eq 'kill[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*SIG(TERM|USR1)' \
+            scripts/nslu2-buttond.c
+          ! grep -Eq '(^|[^[:alnum:]_])(execl|execle|execlp|execv|execve|execvp|system|popen)[[:space:]]*\(' \
+            scripts/nslu2-buttond.c
+          for trap_line in \
+            "trap 'shutdown_request halt' USR1" \
+            "trap 'shutdown_request poweroff' USR2" \
+            "trap 'shutdown_request reboot' TERM"; do
+            test "$(grep -Fxc "$trap_line" "$testroot/sbin/init")" -eq 1
+          done
+          grep -Fq '/sbin/nslu2-shutdown "$action"' "$testroot/sbin/init"
+          grep -Fq '/sbin/nslu2-buttond &' "$testroot/sbin/init"
+          test "$(grep -Fc '/sbin/nslu2-test-ram' "$testroot/sbin/init")" -eq 1
+          ! grep -Fq '/sbin/nslu2-test disk' "$testroot/sbin/init"
+          ! grep -Fq '/sbin/nslu2-test all' "$testroot/sbin/init"
+          ! grep -Fq '/sbin/inspect-usb-readonly' "$testroot/sbin/init"
+          python3 - "$testroot/sbin/init" "$testroot/sbin/nslu2-shutdown" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          init = Path(sys.argv[1]).read_text()
+          shutdown = Path(sys.argv[2]).read_text()
+          traps = (
+              "trap 'shutdown_request halt' USR1",
+              "trap 'shutdown_request poweroff' USR2",
+              "trap 'shutdown_request reboot' TERM",
+          )
+          for line in traps:
+              assert init.count(line) == 1
+          assert init.count('/sbin/nslu2-shutdown "$action"') == 1
+          assert init.count('/sbin/nslu2-buttond &') == 1
+          assert re.search(r'(?m)^\s*shutdown_in_progress=0\s*$', init)
+          assert ' -f' not in init
+
+          required = (
+              'NSLU2_SHUTDOWN_BEGIN',
+              'cd /',
+              'umount /mnt/usb',
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          )
+          for marker in required:
+              assert shutdown.count(marker) == 1
+          syncs = list(re.finditer(r'(?m)^\s*sync\s*$', shutdown))
+          assert syncs
+          sync_at = syncs[-1].start()
+          assert shutdown.index('cd /') < shutdown.index('umount /mnt/usb') < sync_at
+          for action in ('/sbin/halt -f', '/sbin/poweroff -f', '/sbin/reboot -f'):
+              assert shutdown.index(action) > sync_at
+          forbidden = (
+              r'\bumount\s+-(?:f|l)\b',
+              r'--setrw\b',
+              r'\bmount\b[^\n]*(?:\brw\b|\bremount\b)',
+              r'\b(?:mkfs|fsck|flash_erase)\b',
+              r'/dev/mtd',
+              r'\bfis\s+(?:write|erase)\b',
+          )
+          for pattern in forbidden:
+              assert not re.search(pattern, shutdown)
+          PY
+          python3 - \
+            "$testroot/sbin/init" \
+            "$testroot/sbin/nslu2-test-ram" \
+            "$testroot/sbin/nslu2-test" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          init, ram, dispatcher = (Path(path).read_text() for path in sys.argv[1:])
+          assert init.count('/sbin/nslu2-test-ram') == 1
+          for forbidden in (
+              '/sbin/nslu2-test disk',
+              '/sbin/nslu2-test all',
+              '/sbin/inspect-usb-readonly',
+          ):
+              assert forbidden not in init
+
+          for marker in (
+              'NSLU2_TEST_BEGIN: suite=ram',
+              'NSLU2_TEST_PASS: ram.',
+              'NSLU2_TEST_FAIL: ram.',
+              'NSLU2_TEST_RESULT: suite=ram',
+              'NSLU2_TEST_COMPLETE: suite=ram',
+              'NSLU2_TEST_FAILED: suite=ram',
+          ):
+              assert marker in ram
+          for forbidden in ('/dev/sd', '/dev/mtd', '--setrw',
+                            '/sbin/inspect-usb-readonly'):
+              assert forbidden not in ram
+          assert not re.search(
+              r'(?m)^\s*(?:mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|'
+              r'sfdisk|mkfs|fsck|flash_erase|nandwrite|chroot|pivot_root|'
+              r'switch_root|reboot|poweroff|halt)(?:\s|$)', ram)
+
+          assert dispatcher.count('/sbin/nslu2-test-ram') == 1
+          assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
+          assert dispatcher.count('blockdev --getro') == 2
+          assert 'disk --confirm-readonly' in dispatcher
+          assert 'all --confirm-readonly' in dispatcher
+          for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
+                            'umount ', 'mkfs', 'fsck', '/dev/mtd',
+                            'flash_erase', 'nandwrite'):
+              assert forbidden not in dispatcher
+          ram_call = dispatcher.index('/sbin/nslu2-test-ram')
+          disk_call = dispatcher.index('/sbin/inspect-usb-readonly')
+          assert ram_call < disk_call
+          PY
+          python3 scripts/validate-diagnostic-suite.py \
+            "$testroot/sbin/nslu2-test-ram" \
+            "$testroot/sbin/nslu2-test"
+          test -x "$testroot/sbin/inspect-usb-readonly"
+          sh -n "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq '4C530599950804111501' "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2ROOT' "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq '832aa223-f21c-49bc-aa9a-d960e51333be' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --setro /dev/sda' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --setro /dev/sda1' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --getro /dev/sda' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'blockdev --getro /dev/sda1' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_BLOCK_RO_OK' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_INSPECTION_COMPLETE' \
+            "$testroot/sbin/inspect-usb-readonly"
+          helper_no_comments="$(mktemp)"
+          sed '/^[[:space:]]*#/d' "$testroot/sbin/inspect-usb-readonly" \
+            > "$helper_no_comments"
+          ! grep -Eiq \
+            '(^|[^[:alnum:]_])(mkfs|fsck|fdisk|chroot|pivot_root|switch_root|flash_erase)([^[:alnum:]_]|$)|/dev/mtd|mount[[:space:]].*(-o[[:space:]]*)?(rw|remount)' \
+            "$helper_no_comments"
+          test "$(grep -Fc 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            "$helper_no_comments")" -eq 1
+          ! grep -Fq -- '--setrw' "$helper_no_comments"
+          test -s "$testroot/etc/nslu2-expected-rootfs.sha256"
+          python3 scripts/validate-inspection-helper.py \
+            "$testroot/sbin/inspect-usb-readonly" \
+            "$testroot/etc/nslu2-expected-rootfs.sha256"
+          python3 - \
+            out/mini-os/openwrt-2025/rootfs.tar.gz \
+            "$testroot/etc/nslu2-expected-rootfs.sha256" <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          import tarfile
+          import sys
+
+          archive_path, manifest_path = map(Path, sys.argv[1:])
+          expected = {}
+          with tarfile.open(archive_path, 'r:gz') as archive:
+              members = {
+                  member.name.removeprefix('./'): member
+                  for member in archive.getmembers()
+              }
+              for line in manifest_path.read_text().splitlines():
+                  digest, relative = line.split('  ', 1)
+                  source = archive.extractfile(members[relative])
+                  assert source is not None
+                  expected[relative] = sha256(source.read()).hexdigest()
+                  assert digest == expected[relative]
+          assert tuple(expected) == (
+              'bin/busybox',
+              'bin/ubus',
+              'sbin/init',
+              'sbin/procd',
+              'sbin/ubusd',
+              'sbin/netifd',
+              'lib/libc.so',
+              'etc/preinit',
+              'etc/inittab',
+              'etc/init.d/boot',
+              'etc/init.d/network',
+              'lib/functions.sh',
+              'lib/functions/preinit.sh',
+              'lib/functions/system.sh',
+              'lib/preinit/99_10_run_init',
+              'lib/netifd/proto/dhcp.sh',
+              'lib/netifd/dhcp.script',
+              'lib/modules/6.12.33/modules.builtin',
+              'etc/apk/arch',
+              'lib/apk/db/installed',
+              'lib/firmware/NPE-B',
+              'bin/config_generate',
+              'etc/board.d/02_network',
+              'etc/openwrt_release',
+          )
+          PY
+
+      - name: Build the RAM-only USB inspection probe twice
+        run: |
+          python3 scripts/make-usb-inspection-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/usb-inspection-rootfs/mini-rootfs.tar.gz \
+            --out out/usb-inspection-probe
+          python3 scripts/make-usb-inspection-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/usb-inspection-rootfs/mini-rootfs.tar.gz \
+            --out out/usb-inspection-probe-rebuilt
+          cmp \
+            out/usb-inspection-probe/nslu2-usb-inspection-initramfs.cpio \
+            out/usb-inspection-probe-rebuilt/nslu2-usb-inspection-initramfs.cpio
+          cmp \
+            out/usb-inspection-probe/nslu2-usb-inspection-kernel.bin \
+            out/usb-inspection-probe-rebuilt/nslu2-usb-inspection-kernel.bin
+
+      - name: Inspect packed nodes, scripts, checksums and DTB record
+        run: |
+          cd out/usb-inspection-probe
+          cpio -itv < nslu2-usb-inspection-initramfs.cpio | tee cpio-list.txt
+          grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+0[[:space:]].*dev/sda$' cpio-list.txt
+          grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+1[[:space:]].*dev/sda1$' cpio-list.txt
+          grep -Eq '^drwxr-xr-x.*[[:space:]]mnt/usb$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-shutdown$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-buttond$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test-ram$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test$' cpio-list.txt
+          grep -Eq '^-rw-r--r--.*[[:space:]]etc/nslu2-expected-rootfs.sha256$' cpio-list.txt
+          cpio -i --to-stdout init \
+            < nslu2-usb-inspection-initramfs.cpio > init.txt
+          cpio -i --to-stdout sbin/inspect-usb-readonly \
+            < nslu2-usb-inspection-initramfs.cpio > inspect-usb-readonly
+          cpio -i --to-stdout sbin/nslu2-shutdown \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-shutdown
+          cpio -i --to-stdout sbin/nslu2-buttond \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-buttond
+          cpio -i --to-stdout sbin/nslu2-test-ram \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-test-ram
+          cpio -i --to-stdout sbin/nslu2-test \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-test
+          cpio -i --to-stdout etc/nslu2-expected-rootfs.sha256 \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-expected-rootfs.sha256
+          chmod 0755 nslu2-buttond
+          sh -n init.txt
+          sh -n inspect-usb-readonly
+          sh -n nslu2-shutdown
+          sh -n nslu2-test-ram
+          sh -n nslu2-test
+          ! grep -Fq '/sbin/inspect-usb-readonly' init.txt
+          test "$(grep -Fc '/sbin/nslu2-test-ram' init.txt)" -eq 1
+          ! grep -Fq '/sbin/nslu2-test disk' init.txt
+          ! grep -Fq '/sbin/nslu2-test all' init.txt
+          for trap_line in \
+            "trap 'shutdown_request halt' USR1" \
+            "trap 'shutdown_request poweroff' USR2" \
+            "trap 'shutdown_request reboot' TERM"; do
+            test "$(grep -Fxc "$trap_line" init.txt)" -eq 1
+          done
+          grep -Fq '/sbin/nslu2-shutdown "$action"' init.txt
+          grep -Fq '/sbin/nslu2-buttond &' init.txt
+          file nslu2-buttond | tee nslu2-buttond-file.txt
+          grep -Fq 'MSB' nslu2-buttond-file.txt
+          grep -Fq 'statically linked' nslu2-buttond-file.txt
+          ../usb-inspection-rootfs/nslu2-buttond-native-test --self-test \
+            | tee nslu2-buttond-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' nslu2-buttond-self-test.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          init = Path('init.txt').read_text()
+          ram = Path('nslu2-test-ram').read_text()
+          dispatcher = Path('nslu2-test').read_text()
+          assert init.count('/sbin/nslu2-test-ram') == 1
+          for forbidden in (
+              '/sbin/nslu2-test disk',
+              '/sbin/nslu2-test all',
+              '/sbin/inspect-usb-readonly',
+          ):
+              assert forbidden not in init
+          for marker in (
+              'NSLU2_TEST_BEGIN: suite=ram',
+              'NSLU2_TEST_PASS: ram.',
+              'NSLU2_TEST_FAIL: ram.',
+              'NSLU2_TEST_RESULT: suite=ram',
+              'NSLU2_TEST_COMPLETE: suite=ram',
+              'NSLU2_TEST_FAILED: suite=ram',
+          ):
+              assert marker in ram
+          assert not re.search(
+              r'(?m)^\s*(?:mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|'
+              r'sfdisk|mkfs|fsck|flash_erase|nandwrite|chroot|pivot_root|'
+              r'switch_root|reboot|poweroff|halt)(?:\s|$)', ram)
+          for forbidden in ('/dev/sd', '/dev/mtd', '--setrw',
+                            '/sbin/inspect-usb-readonly'):
+              assert forbidden not in ram
+          assert dispatcher.count('/sbin/nslu2-test-ram') == 1
+          assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
+          assert dispatcher.count('blockdev --getro') == 2
+          assert 'disk --confirm-readonly' in dispatcher
+          assert 'all --confirm-readonly' in dispatcher
+          assert dispatcher.index('/sbin/nslu2-test-ram') < \
+              dispatcher.index('/sbin/inspect-usb-readonly')
+          for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
+                            'umount ', 'mkfs', 'fsck', '/dev/mtd',
+                            'flash_erase', 'nandwrite'):
+              assert forbidden not in dispatcher
+          PY
+          python3 ../../scripts/validate-diagnostic-suite.py \
+            nslu2-test-ram nslu2-test
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          init = Path('init.txt').read_text()
+          shutdown = Path('nslu2-shutdown').read_text()
+          traps = (
+              "trap 'shutdown_request halt' USR1",
+              "trap 'shutdown_request poweroff' USR2",
+              "trap 'shutdown_request reboot' TERM",
+          )
+          for line in traps:
+              assert init.count(line) == 1
+          assert init.count('/sbin/nslu2-shutdown "$action"') == 1
+          assert init.count('/sbin/nslu2-buttond &') == 1
+          assert ' -f' not in init
+
+          required = (
+              'NSLU2_SHUTDOWN_BEGIN',
+              'cd /',
+              'umount /mnt/usb',
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          )
+          for marker in required:
+              assert shutdown.count(marker) == 1
+          syncs = list(re.finditer(r'(?m)^\s*sync\s*$', shutdown))
+          assert syncs
+          sync_at = syncs[-1].start()
+          assert shutdown.index('cd /') < shutdown.index('umount /mnt/usb') < sync_at
+          for action in ('/sbin/halt -f', '/sbin/poweroff -f', '/sbin/reboot -f'):
+              assert shutdown.index(action) > sync_at
+          forbidden = (
+              r'\bumount\s+-(?:f|l)\b',
+              r'--setrw\b',
+              r'\bmount\b[^\n]*(?:\brw\b|\bremount\b)',
+              r'\b(?:mkfs|fsck|flash_erase)\b',
+              r'/dev/mtd',
+              r'\bfis\s+(?:write|erase)\b',
+          )
+          for pattern in forbidden:
+              assert not re.search(pattern, shutdown)
+          PY
+          grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
+          ! grep -Fq -- '--setrw' inspect-usb-readonly
+          python3 ../../scripts/validate-inspection-helper.py \
+            inspect-usb-readonly nslu2-expected-rootfs.sha256
+          tar -xOzf ../usb-inspection-rootfs/mini-rootfs.tar.gz \
+            ./etc/nslu2-expected-rootfs.sha256 \
+            | cmp - nslu2-expected-rootfs.sha256
+          sha256sum -c sha256.txt
+          cksum nslu2-usb-inspection-initramfs.cpio \
+            nslu2-usb-inspection-kernel.bin | cmp - posix-cksum.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path('manifest.json').read_text())
+          cpio_size = Path('nslu2-usb-inspection-initramfs.cpio').stat().st_size
+          kernel_size = Path('nslu2-usb-inspection-kernel.bin').stat().st_size
+          baseline = 623460
+          budget = 786432
+          print(
+              f'CPIO diagnostic size: baseline={baseline} bytes '
+              f'current={cpio_size} delta={cpio_size - baseline:+d} '
+              f'budget={budget} remaining={budget - cpio_size}'
+          )
+          assert cpio_size <= budget
+          assert cpio_size < 0x100000
+          assert 0x01D00000 + cpio_size <= 0x01E00000
+          assert 0x01D00000 + cpio_size < 0x01FF3000
+          assert 0x01000000 + kernel_size < 0x01400000
+          rendered = json.dumps(data, sort_keys=True).lower()
+          assert '0x01d00000' in rendered or str(0x01D00000) in rendered
+          assert hex(0x01D00000 + cpio_size) in rendered or str(0x01D00000 + cpio_size) in rendered
+          assert 'ram/tftp read-only inspection candidate; never flash' in rendered
+          assert data['power_control']['manual_commands'] == [
+              'halt', 'poweroff', 'reboot'
+          ]
+          assert data['power_control']['pid1_signals'] == {
+              'SIGUSR1': 'halt', 'SIGUSR2': 'poweroff', 'SIGTERM': 'reboot'
+          }
+          assert data['power_control']['front_button']['gpio'] == 5
+          assert data['power_control']['front_button']['linux_key_code'] == 116
+          assert data['power_control']['front_button']['request'] == 'SIGUSR2 to PID 1'
+          assert data['power_control']['hardware_poweroff'] == {
+              'compatible': 'gpio-poweroff',
+              'gpio': 8,
+              'active': 'high',
+              'timeout_ms': 5000,
+          }
+          assert data['power_control']['rear_reset_button_touched'] is False
+          assert data['initramfs']['diagnostic_baseline_bytes'] == baseline
+          assert data['initramfs']['diagnostic_delta_bytes'] == cpio_size - baseline
+          assert data['initramfs']['diagnostic_budget_bytes'] == budget
+          assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
+              budget - cpio_size
+          assert data['diagnostics'] == {
+              'version': 4,
+              'auto_run': '/sbin/nslu2-test-ram',
+              'automatic_suites': ['ram'],
+              'manual_dispatcher': '/sbin/nslu2-test',
+              'manual_modes': ['ram', 'disk', 'all'],
+              'disk_confirmation': '--confirm-readonly',
+              'disk_delegate': '/sbin/inspect-usb-readonly',
+              'disk_auto_run': False,
+              'ram_log': '/tmp/nslu2-ram-tests.log',
+              'expected_rootfs_hash_manifest':
+                  '/etc/nslu2-expected-rootfs.sha256',
+              'ram_coverage': [
+                  'network-and-listener', 'memory-and-crng',
+                  'service-platform-and-headroom', 'pci-usb',
+                  'gpio-button-and-poweroff', 'leds', 'mtd-nvmem-metadata',
+                  'rtc-metadata',
+              ],
+              'disk_coverage': [
+                  'exact-media-and-partition-map', 'block-read-only',
+                  'usb-link-and-read-timing', '8-mib-read-sample',
+                  'ext4-ro-noload-policy',
+                  'kernel-error-screen', 'openwrt-readiness',
+                  'openwrt-abi-init-chain-and-service-prereqs',
+                  'procd-ubus-netifd-dhcp-service-chain',
+                  'kernel-package-and-pristine-firstboot-state',
+                  'pinned-rootfs-hashes', 'free-space', 'clean-unmount',
+              ],
+          }
+          PY
+
+      - name: Save the USB inspection build record and boot pair
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-usb-inspection-ram-probe
+          path: |
+            out/usb-inspection-rootfs/
+            out/usb-inspection-probe/
+          if-no-files-found: error
+

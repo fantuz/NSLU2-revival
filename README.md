@@ -1,58 +1,49 @@
 # NSLU2 revival
 
-<!-- project-badges:start -->
 <p align="center">
-  <!-- Reproducible builds and recovery helpers on the default branch -->
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml/badge.svg?branch=main" alt="OpenWrt 6.18 NSLU2 baseline build on main" height="20"></a>
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-network-ram-probe.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-network-ram-probe.yml/badge.svg?branch=main" alt="RAM network probe build on main" height="20"></a>
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml/badge.svg?branch=main" alt="RedBoot helper tests on main" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-usb-inspection-ram-probe.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-usb-inspection-ram-probe.yml/badge.svg?branch=main" alt="USB inspection RAM probe" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml/badge.svg?branch=main" alt="RedBoot helper tests" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml/badge.svg?branch=main" alt="OpenWrt 6.18 baseline" height="20"></a>
   <br>
-  <!-- Durable hardware facts and the current experimental safety boundary -->
-  <a href="docs/hardware-intake.md"><img src="https://img.shields.io/badge/hardware-Linksys%20NSLU2-507269" alt="Hardware: Linksys NSLU2" height="20"></a>
-  <a href="docs/first-linux-ram-boot.md"><img src="https://img.shields.io/badge/architecture-ARMv5TE%20big--endian-555555" alt="Architecture: ARMv5TE big-endian" height="20"></a>
-  <a href="docs/tftp-boot.md"><img src="https://img.shields.io/badge/boot-RedBoot%20%2B%20TFTP-365aa2" alt="Boot path: RedBoot and TFTP" height="20"></a>
-  <a href="docs/recovery.md"><img src="https://img.shields.io/badge/safety-RAM--only%20first-176d5e" alt="Safety boundary: RAM-only first" height="20"></a>
-  <a href="docs/roadmap.md"><img src="https://img.shields.io/badge/status-experimental-d97706" alt="Project status: experimental" height="20"></a>
-  <br>
-  <!-- Repository activity -->
   <a href="https://github.com/fantuz/NSLU2-revival/stargazers"><img src="https://img.shields.io/github/stars/fantuz/NSLU2-revival?style=flat" alt="GitHub stars" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/issues"><img src="https://img.shields.io/github/issues/fantuz/NSLU2-revival" alt="Open issues" height="20"></a>
-  <a href="https://github.com/fantuz/NSLU2-revival/pulls"><img src="https://img.shields.io/github/issues-pr/fantuz/NSLU2-revival" alt="Open pull requests" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/commits/main"><img src="https://img.shields.io/github/last-commit/fantuz/NSLU2-revival/main" alt="Last commit on main" height="20"></a>
+  <br>
+  <a href="docs/hardware-intake.md"><img src="https://img.shields.io/badge/platform-Linksys%20NSLU2%20%C2%B7%20ARMv5TE-507269" alt="Platform: Linksys NSLU2, ARMv5TE" height="20"></a>
+  <a href="docs/mini-os-tests.md"><img src="https://img.shields.io/badge/kernel-Linux%206.12.33-2e7d32" alt="Proven Linux kernel: 6.12.33" height="20"></a>
+  <a href="docs/tftp-boot.md"><img src="https://img.shields.io/badge/boot-RAM%2FTFTP%20%C2%B7%20no%20flash%20writes-286090" alt="RAM and TFTP boot; no flash writes" height="20"></a>
 </p>
-<!-- project-badges:end -->
 
 A proof of concept for running a recent Linux kernel on an original Linksys NSLU2 (Intel IXP420, 32 MiB RAM, 8 MiB flash) with its root filesystem on USB. This repository records sources, repeatable procedures, firmware provenance, and observed results.
 
 ## Status — 2026-12-10
 
-| Item | Evidence and limit |
+| Item | Evidence |
 | --- | --- |
-| Modern Linux on our NSLU2 | RedBoot handed off with `exec 0x01000000`. Linux 6.12.33 identified the Linksys NSLU2 and 32 MiB RAM, executed RAM `/init`, and started BusyBox. [Hardware record](tests/ram-boot-2026-12-09.md). |
-| Boot control | OEM RedBoot 1.92 was caught over Ethernet, a TFTP RAM load was checked, and serial output works at 115200 8N1. Serial V2 reached its ready marker, but repeated blank received lines prevented a reliable input shell. [Progress ledger](docs/progress.md). |
-| RAM network console | Hardware-accepted artifact 16320423392 restores factory MAC `00:14:bf:62:ce:c2` before router DHCP, waits for CRNG readiness, then starts the token-gated PTY shell. Unit A received `192.168.2.177/24` and completed an authenticated interactive session with 16,584 kB available memory. [Corrected hardware record](tests/network-probe-factory-mac-crng-hardware-2026-12-09.md). |
-| USB root | The expendable Cruzer Blade now enumerates reliably both by hotplug and at boot as exactly `sda` plus `sda1` (`8:0`/`8:1`) without USB errors. The current RAM probe deliberately lacks block nodes, so no filesystem was opened; read-only inspection and USB-root boot remain unverified. The original Debian media remains set aside. [Progress ledger](docs/progress.md). |
-| Other candidates | APEX, NetBSD, and small-OS experiments were built or inspected offline; they have not been booted on this unit. [Offline record](tests/offline-build-2026-12-08.md). |
-| Preservation | No experimental image has been written to NSLU2 flash. RedBoot is functional; this project has not changed SysConf. |
+| Modern Linux on our NSLU2 | Linux 6.12.33 now boots from RedBoot-loaded RAM on the original 32 MiB unit and reaches an ARMv5 big-endian BusyBox userspace. Serial evidence records the NSLU2 device tree, USB controllers, roughly 23 MiB usable RAM, and `/init` execution. The image is RAM/TFTP-only and disappears at reboot. |
+| Network recovery path | The IXP4xx NPE-B Ethernet path reaches 100 Mb/s, obtains a real `192.168.2.x` lease from the home router, and serves a boot-token-gated shell on TCP 2323. The factory address is known from RedBoot; the current RAM diagnostic refuses DHCP unless it can read, apply, and verify that same factory MAC. The combined acceptance run remains pending. |
+| RedBoot and flash safety | [OEM RedBoot 1.92 is catchable over Ethernet](tests/redboot-first-session-2026-12-08.md), and the improved helper can retain an interactive console. No project test has written RedBoot, SysConf, Loader, Kernel, Ramdisk, the FIS directory, or any other flash region. |
+| Spare USB root | The exact published OpenWrt root archive is on an expendable ext4 key. Hardware has enumerated the key and read it, but the [first inspection candidate was retired](tests/usb-inspection-hardware-2026-12-10.md) after a manual read-only mount allowed ext4 orphan cleanup. The replacement procedure sets both disk and partition read-only at the block layer before mounting. |
+| Combined diagnostic | [Diagnostics v4](tests/combined-usb-power-control-hardware-plan.md) is merged, green, checksum-pinned, and ready for hardware. It adds a block-read-only, 24-file hash-pinned OpenWrt `init`/`procd`/`ubus`/`netifd` handoff preflight. The physical RAM/USB/front-button acceptance run remains pending; diagnostics v3 is retained only as a historical fallback. |
+| OpenWrt USB boot | Not yet claimed. The prepared USB root has not run as `/`, `procd` has not been observed as PID 1, and no writable `switch_root` test has been attempted. The guarded handoff is the next stage only after the combined read-only gate passes. |
+| Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
-The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a hardware-tested DHCP/Telnet RAM console (M2), USB ext4 root (M3), a reproducible lean kernel (M4), optional persistent boot/recovery (M5), and qualified tiny-appliance service profiles (M6). M2 is now accepted on Unit A. The next action is a dedicated read-only USB inspection initramfs with explicit block nodes, identity checks, and an ext4 `ro,noload` mount before any writable-root trial.
+The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/krad/linksys-nslu2/) remains the source of the matching kernel and USB root filesystem. This project has now independently proven the kernel and RAM userspace path on its own unit, but not yet the publisher's writable OpenWrt-root boot.
+
 ## Project files
 
-- [Roadmap and milestones](docs/roadmap.md): goals, acceptance evidence, and integration rules.
-- [Progress and evidence ledger](docs/progress.md): verified hardware results, CI-only results, and open questions.
 - [Sources and artifacts](docs/sources.md): published downloads and reusable upstream code.
 - [Hardware intake and original-media preservation](docs/hardware-intake.md): identify the three units, verify power, and image the surviving USB device.
 - [Inspect and recover the unit](docs/recovery.md): serial connection, boot diagnosis, and RedBoot recovery.
 - [Catch RedBoot over Ethernet](docs/network-redboot.md): a Linux-host procedure when no serial adapter is available.
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
-- [Graceful front power button](docs/graceful-power-button.md): GPIO-based shutdown and safe reset-button policy for a persistent USB-root image.
-- [Optional factory-MAC profile](docs/openwrt-factory-mac.md): restore the per-unit RedBoot MAC in a future DHCP USB-root image without changing the reproducible baseline.
-- [Tiny-appliance service profiles](docs/service-profiles.md): recovery, DNS-filtering, and ChaosKey/time roles with architecture and memory gates.
-- [First Linux RAM boot](docs/first-linux-ram-boot.md): the original cold-USB trial procedure and observations.
-- [RAM initramfs probe](docs/ram-initramfs-probe.md): current serial V2 image and exact checksums.
-- [Output-only RAM marker](docs/output-only-ram-marker.md): integrated fallback that prints a unique heartbeat without serial input; hardware trial pending.
-- [DHCP RAM network probe](docs/ram-network-probe.md): corrected CI artifact, RedBoot loads, serial output, and Telnet trial.
+- [First Linux RAM boot](docs/first-linux-ram-boot.md): cold USB insertion, home-network DHCP, RedBoot `exec`, and observation without serial.
+- [Combined RAM, USB, and power-control gate](tests/combined-usb-power-control-hardware-plan.md): the current checksum-pinned first-run procedure and acceptance markers.
+- [Guarded RAM-to-USB OpenWrt handoff design](docs/openwrt-switchroot-handoff.md): the separate two-boot architecture proposed only after the read-only gate passes; it is not yet implemented or authorized for hardware.
+- [Retired first USB inspection trial](tests/usb-inspection-hardware-2026-12-10.md): useful hardware evidence and why block-layer read-only protection is mandatory.
+- [Factory-MAC profile](docs/openwrt-factory-mac.md): preserve each unit's RedBoot identity when moving toward a durable OpenWrt root.
+- [Modern OpenWrt kernel profile](docs/openwrt-6.18-kernel.md): reproducible newer-kernel work kept separate from the accepted 6.12 hardware baseline.
 - [Build the NSLU2 APEX loader](docs/bootloader-build.md): pinned source, compile attempt, and offline validation.
 - [Small-OS RAM test matrix](docs/mini-os-tests.md): NetBSD, OpenWrt, and minimal userspace checkpoints.
 - [Minimal USB userspace experiment](docs/mini-rootfs.md): a static BusyBox root filesystem for a fresh USB key.
@@ -60,4 +51,13 @@ The [roadmap](docs/roadmap.md) sets six milestones: baseline/recovery (M1), a ha
 - [Boot session template](tests/boot-session-template.md): record exact commands and observed results.
 - [Firmware inventory](firmware/README.md): provenance requirements for images saved here later.
 
-No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions untouched while establishing a working RAM and USB boot path.
+## Milestones
+
+1. Run `/sbin/nslu2-test all --confirm-readonly`, prove the block-layer read-only flags, 24-file OpenWrt handoff chain, clean unmount, and front-button power-off.
+2. Back up and check the expendable key on the Linux host, then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
+3. Perform one controlled writable `switch_root` trial and observe `procd` as PID 1, `/dev/sda1` as the root filesystem, home-router DHCP, the factory MAC, memory headroom, remote access, and a clean shutdown followed by a clean host-side filesystem check.
+4. Repeat the cold TFTP/handoff cycle before testing persistence or target-side power control.
+5. Only after repeatable cold boots should the project consider durable boot changes, application services, or a Debian experiment.
+
+No image has been flashed by this project. Keep the existing RedBoot and SysConf partitions intact while establishing a sturdy, repeatable USB-root procedure.
+
