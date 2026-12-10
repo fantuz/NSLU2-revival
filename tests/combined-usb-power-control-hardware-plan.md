@@ -15,12 +15,12 @@ an older build.
 
 | Field | Accepted value |
 | --- | --- |
-| GitHub Actions `RUN_ID` | `48470806975` |
-| Artifact ID and ZIP SHA-256 | `16366460874`; `4f5e67b5f25f621f5620fb457a27142cc609222365505a49ab9d93bdf0d912ed` |
+| GitHub Actions `RUN_ID` | `48485918913` |
+| Artifact ID and ZIP SHA-256 | `16371154232`; `a0c9954cb9b2013b04f5cd38e8829672d91e90db5f0c9d7154e9c9f6ce4271dd` |
 | Artifact expiry | `2027-03-10` |
-| Source commit | `0db15361cca8b13c3c0c059c6e8f88fa9e3e0fec` |
-| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `73466593ab580ef70c85ac0fad7b2482e7164887e69d778a38cb1f8762a83ab6`; `3821786794 719656`; `719656`; `0x000afb28` |
-| Kernel SHA-256 / POSIX checksum / byte count / hex length | `fee3fa70e729de30479f1f75dbbb244a365c8231ec500dde1ab0dcca3013330b`; `103275987 3141223`; `3141223`; `0x002fee67` |
+| Source commit | `7bf3485207b4448aa816c70432d7a7095bbfbbe6` |
+| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `faa69663d6694956be1748ae6bf088d1c44cdb36abdb61e02d080570c1f2c5a5`; `3868804606 726028`; `726028`; `0x000b140c` |
+| Kernel SHA-256 / POSIX checksum / byte count / hex length | `9b1d0c14b217119b11d688a719c5ca838573695e60e4f9e9a51fa678d22e03d8`; `1720775016 3141223`; `3141223`; `0x002fee67` |
 
 The unpacked artifact must contain `manifest.json`, `manifest.txt`,
 `posix-cksum.txt`, `sha256.txt`,
@@ -33,8 +33,9 @@ must identify:
 - manual `halt`, `poweroff`, and `reboot` commands;
 - front power button GPIO 5 and hardware power-off GPIO 8;
 - `rear_reset_button_touched: false`; and
-- diagnostics schema version 2 with the expected-rootfs hash manifest at
-  `/etc/nslu2-expected-rootfs.sha256`.
+- diagnostics schema version 3 with the expected-rootfs hash manifest at
+  `/etc/nslu2-expected-rootfs.sha256`. The manifest pins five USB-root files,
+  including `/bin/busybox` for the ABI check.
 
 ## Safety and setup
 
@@ -76,6 +77,8 @@ NSLU2_BUTTON_ARMED
 NSLU2_NET_DHCP_OK: <leased-address>
 NSLU2_NET_LISTENING: <leased-address>:2323
 NSLU2_TEST_BEGIN: suite=ram version=1 boot_id=<uuid>
+NSLU2_TEST_PASS: ram.service-abi machine=armv5teb elf_class=32 elf_data=msb
+NSLU2_SERVICE_PLATFORM: os=linux machine=armv5teb elf=32 endian=big
 NSLU2_TEST_RESULT: suite=ram status=PASS passed=<number> failed=0 warned=<number>
 NSLU2_TEST_COMPLETE: suite=ram
 NSLU2_TEST_BOOT_STATUS: ram=pass log=/tmp/nslu2-ram-tests.log
@@ -98,6 +101,13 @@ failure must not close Telnet. After login, collect the complete report with:
 cat /tmp/nslu2-ram-tests.log
 ```
 
+The schema-v3 service block records available service memory after an 8 MiB
+safety reserve, clock epoch for TLS validation, CRNG entropy, optional
+`/dev/hwrng`, file/PID/thread limits, DHCP-provided DNS addresses, and Ethernet
+error/drop counters. These are evidence or warnings, not application tests.
+The platform and ELF identity checks are mandatory because a mismatched ABI
+cannot boot or run a native service.
+
 ## Gate B — guarded, block-read-only USB inspection
 
 From the authenticated network shell run the manual disk suite. The explicit
@@ -115,18 +125,24 @@ The helper must emit these markers in order:
 
 ```text
 NSLU2_USB_ENUM_OK
+NSLU2_USB_LINK: speed_mbps=<value>
 NSLU2_USB_PARTITION_MAP_OK
 NSLU2_USB_ID_OK
 NSLU2_USB_BLOCK_RO_OK
-NSLU2_USB_READ_SAMPLE_OK: bytes=8388608
+NSLU2_USB_MEMORY: stage=before-read available_kib=<number>
+NSLU2_USB_READ_SAMPLE_OK: bytes=8388608 uptime_start=<seconds> uptime_end=<seconds>
+NSLU2_USB_MEMORY: stage=after-read-before-mount available_kib=<number>
 NSLU2_USB_MOUNT_RO_OK
 NSLU2_USB_MOUNT_POLICY_OK: options=<comma-separated-options>
 NSLU2_USB_NO_ORPHAN_WRITE_OK
 NSLU2_USB_KERNEL_ERRORS_OK
 NSLU2_USB_FILES_OK
+NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big
+NSLU2_USB_SERVICE_PREREQS: loader=<present-or-absent> ca_bundle=<present-or-absent> libcurl=<present-or-absent>
 NSLU2_USB_NETWORK_CONFIG_OK
 NSLU2_USB_HASHES_OK
 NSLU2_USB_SPACE_OK: available_kib=<number>
+NSLU2_USB_MEMORY: stage=after-unmount available_kib=<number>
 NSLU2_USB_UNMOUNT_OK
 NSLU2_USB_INSPECTION_COMPLETE
 NSLU2_TEST_PASS: disk.guarded-helper
@@ -145,6 +161,12 @@ read-only flags again after unmount. Do not manually mount the filesystem. In
 the serial kernel log, `write access unavailable, skipping orphan cleanup` is
 acceptable; `orphan cleanup on readonly fs` anywhere in this RAM boot is a
 failure that must be investigated before another mount.
+
+The USB ABI gate checks ELF32, big-endian data and ARM `e_machine=0x0028` on
+the hash-pinned OpenWrt BusyBox. Loader, CA-bundle and libcurl presence is
+reported for later DNSProxy packaging but absence does not fail this safety
+run. The test downloads no GHCR content and makes no external DNS, HTTP or TLS
+request; compare the emitted platform tuple with OCI manifests off-device.
 
 To repeat every userspace diagnostic in one authenticated command, use
 `/sbin/nslu2-test all --confirm-readonly`. The combined mode runs RAM first and
