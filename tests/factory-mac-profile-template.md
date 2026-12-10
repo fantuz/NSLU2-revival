@@ -24,7 +24,7 @@
 - [ ] `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`
 - [ ] `# CONFIG_MTD_PARTITIONED_MASTER is not set`
 - [ ] MTD partition names and `/sys/class/mtd/mtd*/flags` recorded
-- [ ] `RedBoot` and `FIS directory` have the `MTD_WRITEABLE` (`0x400`) flag bit is clear
+- [ ] The `MTD_WRITEABLE` (`0x400`) flag bit is clear for both `RedBoot` and `FIS directory`
 - [ ] `SysConf` remains outside the upstream RedBoot read-only policy unless a
       separate guard is implemented and verified
 - [ ] Graceful-power profile included

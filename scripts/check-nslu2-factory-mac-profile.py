@@ -104,7 +104,7 @@ def check_profile_sources(revival: Path, openwrt: Path) -> tuple[Path, Path, Pat
         "Root has never booted on another NSLU2",
         "No booted root was moved or cloned between units",
         "No invalid-read DHCP recovery fallback occurred",
-        "`MTD_WRITEABLE` (`0x400`) flag bit is clear",
+        "`MTD_WRITEABLE` (`0x400`) flag bit is clear for both `RedBoot` and `FIS directory`",
         "`SysConf` remains outside the upstream RedBoot read-only policy",
         "Full persistent-image promotion remains blocked",
     ):
