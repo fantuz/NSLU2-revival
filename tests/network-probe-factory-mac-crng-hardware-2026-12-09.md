@@ -117,7 +117,7 @@ sda: sda1
 
 There were no USB resets, disconnects, I/O errors, OOM events, or reboots. `/dev/sda` and `/dev/sda1` were intentionally absent because this minimal initramfs has neither devtmpfs nor static block nodes. The attempted mount therefore failed before opening the filesystem and made no persistent write. A dedicated inspection initramfs must provide explicit block nodes and mount only with `ro,noload`.
 
-The exact USB serial was not exposed in this minimal transcript and remains an identity check for the inspection image. The non-blocking `NPE-A` reset timeout does not affect Ethernet, which uses the working NPE-B path. RX drops observed in the interactive session are tracked for later soak testing but did not break this gate.
+A final read-only sysfs check of `/sys/bus/usb/devices/3-1/serial` returned `4C530599950804111501`, matching the intended expendable Cruzer. Model, capacity, partition layout, device numbers, and physical-media serial therefore close USB enumeration Gate 0. The non-blocking `NPE-A` reset timeout does not affect Ethernet, which uses the working NPE-B path. RX drops observed in the interactive session are tracked for later soak testing but did not break this gate.
 
 The artifact archive and extracted files were independently verified before the trial. The sanitized runtime packet does not include the separate RedBoot console transcript; the published SHA-256 and POSIX checksum pairs below remain mandatory for every repeat run.
 
