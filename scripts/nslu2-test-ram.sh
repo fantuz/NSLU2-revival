@@ -508,4 +508,3 @@ fi
 echo "NSLU2_TEST_RESULT: suite=ram status=FAIL passed=$passed failed=$failed warned=$warned"
 echo 'NSLU2_TEST_FAILED: suite=ram'
 exit 1
-
