@@ -586,4 +586,3 @@ grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' \
   "$out/nslu2-buttond-elf-header.txt"
 
-
