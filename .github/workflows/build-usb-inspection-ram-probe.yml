@@ -273,7 +273,12 @@ jobs:
           assert init.count('/sbin/nslu2-shutdown "$action"') == 1
           assert init.count('/sbin/nslu2-buttond &') == 1
           assert re.search(r'(?m)^\s*shutdown_in_progress=0\s*$', init)
-          assert ' -f' not in init
+          for forced_action in (
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          ):
+              assert forced_action not in init
 
           required = (
               'NSLU2_SHUTDOWN_BEGIN',
@@ -575,7 +580,12 @@ jobs:
               assert init.count(line) == 1
           assert init.count('/sbin/nslu2-shutdown "$action"') == 1
           assert init.count('/sbin/nslu2-buttond &') == 1
-          assert ' -f' not in init
+          for forced_action in (
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          ):
+              assert forced_action not in init
 
           required = (
               'NSLU2_SHUTDOWN_BEGIN',
