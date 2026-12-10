@@ -23,6 +23,10 @@
 - [ ] Factory-MAC profile applied to a separate pinned checkout
 - [ ] `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`
 - [ ] `# CONFIG_MTD_PARTITIONED_MASTER is not set`
+- [ ] MTD partition names and `/sys/class/mtd/mtd*/flags` recorded
+- [ ] `RedBoot` and `FIS directory` have the `MTD_WRITEABLE` (`0x400`) flag bit is clear
+- [ ] `SysConf` remains outside the upstream RedBoot read-only policy unless a
+      separate guard is implemented and verified
 - [ ] Graceful-power profile included
 - [ ] `CONFIG_TARGET_BUTTON_CUSTOMIZATION_RESET_DISABLED=y`
 - [ ] No flash, FIS, upgrade, or MTD-write command used
@@ -69,6 +73,8 @@
 
 - [ ] PASS: stable per-unit factory identity on permanently bound roots, DHCP,
       remote control, and safe reset/power behavior
+- [ ] Full persistent-image promotion remains blocked until `SysConf`
+      protection is implemented and verified
 - [ ] FAIL
 - Failure boundary and rollback evidence:
 

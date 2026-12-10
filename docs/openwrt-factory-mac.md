@@ -1,10 +1,10 @@
 # Optional OpenWrt factory-MAC profile
 
-The corrected RAM network probe proved the complete path from NPE-B firmware
-and Ethernet link through router DHCP and a remote BusyBox shell. It also
-exposed one persistent-image problem: Linux used the random locally
-administered address `96:9b:b5:12:76:19`, while this unit's RedBoot factory
-address is `00:14:bf:62:ce:c2`.
+The RAM network diagnostics proved the complete path from NPE-B firmware and
+Ethernet link through router DHCP and a remote BusyBox shell. The accepted RAM
+diagnostic now restores and verifies the unit's RedBoot factory address before
+DHCP. A future direct persistent OpenWrt USB root needs the same deterministic
+identity during normal board initialization.
 
 This profile is an opt-in candidate for a future OpenWrt USB-root image. It is
 not applied to the reproducible Linux 6.18.66 baseline, the RAM probe, RedBoot,
@@ -38,10 +38,15 @@ The accompanying kernel patch adds:
     CONFIG_MTD_REDBOOT_PARTS_READONLY=y
     # CONFIG_MTD_PARTITIONED_MASTER is not set
 
-The first setting makes the RedBoot, RedBoot Config, and FIS directory
-partitions read-only when the RedBoot parser identifies them. The second
-retains the safer default in which Linux does not also expose a writable master
-MTD device spanning the partitions. Neither setting writes flash.
+The first setting applies only to names covered by upstream Linux's RedBoot
+parser policy: entries beginning with `RedBoot` and the exact name
+`FIS directory`. On the observed NSLU2 layout this masks writes to `RedBoot`
+and `FIS directory`, but not `SysConf`, `Loader`, `Kernel`, or `Ramdisk`. The
+second setting retains the safer default in which Linux does not also expose a
+writable master MTD device spanning the partitions. Neither setting writes
+flash, and this profile does not claim full flash write protection. Until a
+separate `SysConf` guard is implemented and verified, the persistent image
+remains unqualified and must not include or invoke flash-mutation utilities.
 
 ## First-boot scope and media binding
 
@@ -120,9 +125,15 @@ that root becomes permanently bound to Unit A after this boot.
 
    All four addresses must be the same globally administered unicast address.
    Do not create a router reservation on a mismatch.
-2. Record `/proc/mtd`, the effective kernel configuration, and the boot log.
-   Require the named RedBoot partitions and
-   `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`; do not perform a write test.
+2. Record `/proc/mtd`, `/sys/class/mtd/mtd*/flags`, the effective kernel
+   configuration, and the boot log. Require the named `RedBoot` and
+   `FIS directory` partitions, `CONFIG_MTD_REDBOOT_PARTS_READONLY=y`, and
+   `# CONFIG_MTD_PARTITIONED_MASTER is not set`. For both protected partitions,
+   require the `MTD_WRITEABLE` (`0x400`) flag bit to be clear. Record that
+   `SysConf` remains outside this upstream parser policy; do not perform a write
+   test. This accepts only the factory-identity read path. Full persistent-image
+   promotion remains blocked until `SysConf` protection is implemented and
+   verified.
 3. Complete three cold boots. On every boot, require the same MAC, a real
    router DHCP lease on the home LAN, carrier, ping, and an authenticated
    remote shell. Record the lease and neighbor-table entry.
@@ -136,13 +147,14 @@ that root becomes permanently bound to Unit A after this boot.
    reset handler remains absent and perform the documented three-cycle
    power-button shutdown test. The MAC profile must not weaken reset safety.
 6. Power off cleanly and boot the prior expendable image to prove rollback.
-   Because this profile only reads flash, RedBoot and SysConf require no
-   restoration step.
+   Because this profile issues no flash writes, it creates no RedBoot or
+   `SysConf` state that requires restoration.
 
 Promotion fails on a changed MAC across cold boots, a locally administered or
 multicast address, an invalid-read DHCP recovery fallback, a missing/ambiguous
 RedBoot partition, a DHCP collision, a root moved between units, a root cloned
-after first boot, a re-enabled runtime factory-reset handler, or any evidence
-of an MTD write.
+after first boot, a re-enabled runtime factory-reset handler, any evidence of
+an MTD write, or any claim that `SysConf` is protected without a separately
+implemented and verified guard.
 
 

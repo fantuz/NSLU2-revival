@@ -90,6 +90,9 @@ def check_profile_sources(revival: Path, openwrt: Path) -> tuple[Path, Path, Pat
         "Never move a booted root to another NSLU2",
         "never clone a root after its first boot",
         "recovery fallback, not fail-closed deterministic identity",
+        "`SysConf`, `Loader`, `Kernel`, or `Ramdisk`",
+        "profile does not claim full flash write protection",
+        "persistent image remains unqualified",
     ):
         require(documentation_flat, text, "factory-MAC lifecycle documentation")
 
@@ -101,6 +104,9 @@ def check_profile_sources(revival: Path, openwrt: Path) -> tuple[Path, Path, Pat
         "Root has never booted on another NSLU2",
         "No booted root was moved or cloned between units",
         "No invalid-read DHCP recovery fallback occurred",
+        "`MTD_WRITEABLE` (`0x400`) flag bit is clear",
+        "`SysConf` remains outside the upstream RedBoot read-only policy",
+        "Full persistent-image promotion remains blocked",
     ):
         require(test_template_flat, text, "factory-MAC hardware template")
 
@@ -234,7 +240,7 @@ def main() -> None:
         raise SystemExit("installed helper should not be executable")
 
     print("applied NSLU2 factory-MAC profile matches the pinned source")
-    print("flash policy: RedBoot system partitions read-only; no master MTD device")
+    print("flash policy: RedBoot/FIS read-only; no master MTD; SysConf not covered")
     print("network: DHCP with validated RedBoot MAC at partition offset 0x3ffb0")
 
 

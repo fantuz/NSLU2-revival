@@ -9,11 +9,14 @@ on:
       - "scripts/test-nslu2-factory-mac.sh"
       - "docs/openwrt-factory-mac.md"
       - "tests/factory-mac-profile-template.md"
+      - "kernel/openwrt-6.18.66/openwrt.seed.config"
+      - "kernel/openwrt-6.18.66/source.lock"
       - "profiles/graceful-power/openwrt.config"
       - "scripts/check-nslu2-power-profile.py"
       - ".github/workflows/validate-factory-mac-profile.yml"
   push:
     branches:
+      - "main"
       - "feat/openwrt-factory-mac-profile"
     paths:
       - "profiles/factory-mac/**"
@@ -22,6 +25,10 @@ on:
       - "scripts/test-nslu2-factory-mac.sh"
       - "docs/openwrt-factory-mac.md"
       - "tests/factory-mac-profile-template.md"
+      - "kernel/openwrt-6.18.66/openwrt.seed.config"
+      - "kernel/openwrt-6.18.66/source.lock"
+      - "profiles/graceful-power/openwrt.config"
+      - "scripts/check-nslu2-power-profile.py"
       - ".github/workflows/validate-factory-mac-profile.yml"
   workflow_dispatch:
 
