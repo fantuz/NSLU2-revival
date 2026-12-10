@@ -568,7 +568,27 @@ echo 'NSLU2_USB_KERNEL_ERRORS_OK'
 
 for required in \
   /mnt/usb/sbin/init \
+  /mnt/usb/sbin/procd \
+  /mnt/usb/sbin/ubusd \
+  /mnt/usb/sbin/netifd \
   /mnt/usb/bin/busybox \
+  /mnt/usb/bin/ubus \
+  /mnt/usb/lib/libc.so \
+  /mnt/usb/etc/preinit \
+  /mnt/usb/etc/inittab \
+  /mnt/usb/etc/init.d/boot \
+  /mnt/usb/etc/init.d/network \
+  /mnt/usb/etc/rc.d/S10boot \
+  /mnt/usb/etc/rc.d/S20network \
+  /mnt/usb/lib/functions.sh \
+  /mnt/usb/lib/functions/preinit.sh \
+  /mnt/usb/lib/functions/system.sh \
+  /mnt/usb/lib/preinit/99_10_run_init \
+  /mnt/usb/lib/netifd/proto/dhcp.sh \
+  /mnt/usb/lib/netifd/dhcp.script \
+  /mnt/usb/lib/modules/6.12.33/modules.builtin \
+  /mnt/usb/etc/apk/arch \
+  /mnt/usb/lib/apk/db/installed \
   /mnt/usb/lib/firmware/NPE-B \
   /mnt/usb/bin/config_generate \
   /mnt/usb/etc/board.d/02_network \
@@ -577,7 +597,32 @@ for required in \
   ls -ld "$required"
 done
 [ -x /mnt/usb/sbin/init ] || fail '/sbin/init is not executable'
+[ -x /mnt/usb/sbin/procd ] || fail '/sbin/procd is not executable'
+[ -x /mnt/usb/sbin/ubusd ] || fail '/sbin/ubusd is not executable'
+[ -x /mnt/usb/sbin/netifd ] || fail '/sbin/netifd is not executable'
 [ -x /mnt/usb/bin/busybox ] || fail '/bin/busybox is not executable'
+[ -x /mnt/usb/bin/ubus ] || fail '/bin/ubus is not executable'
+[ -x /mnt/usb/lib/libc.so ] || fail '/lib/libc.so is not executable'
+[ -x /mnt/usb/etc/preinit ] || fail '/etc/preinit is not executable'
+[ -r /mnt/usb/etc/inittab ] || fail '/etc/inittab is not readable'
+[ -x /mnt/usb/etc/init.d/boot ] || fail '/etc/init.d/boot is not executable'
+[ -x /mnt/usb/etc/init.d/network ] || fail '/etc/init.d/network is not executable'
+[ -r /mnt/usb/lib/functions.sh ] || fail '/lib/functions.sh is not readable'
+[ -r /mnt/usb/lib/functions/preinit.sh ] ||
+  fail '/lib/functions/preinit.sh is not readable'
+[ -r /mnt/usb/lib/functions/system.sh ] ||
+  fail '/lib/functions/system.sh is not readable'
+[ -r /mnt/usb/lib/preinit/99_10_run_init ] ||
+  fail '/lib/preinit/99_10_run_init is not readable'
+[ -x /mnt/usb/lib/netifd/proto/dhcp.sh ] ||
+  fail '/lib/netifd/proto/dhcp.sh is not executable'
+[ -x /mnt/usb/lib/netifd/dhcp.script ] ||
+  fail '/lib/netifd/dhcp.script is not executable'
+[ -s /mnt/usb/lib/modules/6.12.33/modules.builtin ] ||
+  fail '/lib/modules/6.12.33/modules.builtin is missing or empty'
+[ -r /mnt/usb/etc/apk/arch ] || fail '/etc/apk/arch is not readable'
+[ -s /mnt/usb/lib/apk/db/installed ] ||
+  fail '/lib/apk/db/installed is missing or empty'
 [ -s /mnt/usb/lib/firmware/NPE-B ] || fail 'NPE-B firmware is empty'
 [ -x /mnt/usb/bin/config_generate ] || fail '/bin/config_generate is not executable'
 [ -r /mnt/usb/etc/board.d/02_network ] ||
@@ -586,23 +631,80 @@ done
   fail '/etc/openwrt_release is not readable'
 echo 'NSLU2_USB_FILES_OK'
 
-usb_busybox_elf_ident="$(
-  hexdump -n 6 -v -e '6/1 "%02x"' /mnt/usb/bin/busybox 2>/dev/null
-)" || usb_busybox_elf_ident=
-usb_busybox_machine="$(
-  hexdump -s 18 -n 2 -v -e '2/1 "%02x"' /mnt/usb/bin/busybox 2>/dev/null
-)" || usb_busybox_machine=
-[ "$usb_busybox_elf_ident" = 7f454c460102 ] ||
-  fail "OpenWrt BusyBox ABI mismatch: elf_ident=${usb_busybox_elf_ident:-missing} expected=7f454c460102"
-[ "$usb_busybox_machine" = 0028 ] ||
-  fail "OpenWrt BusyBox machine mismatch: e_machine=${usb_busybox_machine:-missing} expected=0028"
-echo 'NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big'
+for elf_path in \
+  /mnt/usb/bin/busybox \
+  /mnt/usb/sbin/init \
+  /mnt/usb/sbin/procd \
+  /mnt/usb/sbin/ubusd \
+  /mnt/usb/sbin/netifd \
+  /mnt/usb/bin/ubus \
+  /mnt/usb/lib/libc.so; do
+  elf_ident="$(
+    hexdump -n 6 -v -e '6/1 "%02x"' "$elf_path" 2>/dev/null
+  )" || elf_ident=
+  elf_machine="$(
+    hexdump -s 18 -n 2 -v -e '2/1 "%02x"' "$elf_path" 2>/dev/null
+  )" || elf_machine=
+  [ "$elf_ident" = 7f454c460102 ] ||
+    fail "OpenWrt ABI mismatch: path=$elf_path elf_ident=${elf_ident:-missing} expected=7f454c460102"
+  [ "$elf_machine" = 0028 ] ||
+    fail "OpenWrt ABI mismatch: path=$elf_path e_machine=${elf_machine:-missing} expected=0028"
+done
+echo 'NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big files=busybox,init,procd,ubusd,netifd,ubus,libc'
 
-loader_state=absent
-if [ -e /mnt/usb/lib/ld-musl-armeb.so.1 ] ||
-   [ -L /mnt/usb/lib/ld-musl-armeb.so.1 ]; then
-  loader_state=present
-fi
+[ -L /mnt/usb/lib/ld-musl-armeb.so.1 ] ||
+  fail '/lib/ld-musl-armeb.so.1 is not a symbolic link'
+loader_target="$(readlink /mnt/usb/lib/ld-musl-armeb.so.1 2>/dev/null)" ||
+  loader_target=
+[ "$loader_target" = libc.so ] ||
+  fail "musl loader target mismatch: ${loader_target:-missing} expected=libc.so"
+[ -s /mnt/usb/lib/libc.so ] || fail 'musl loader target /lib/libc.so is empty'
+echo 'NSLU2_USB_LOADER_OK: ld-musl-armeb.so.1 -> libc.so'
+
+grep -Fq '[ -z "$PREINIT" ] && exec /sbin/init' /mnt/usb/etc/preinit ||
+  fail '/etc/preinit does not preserve the init entry path'
+grep -Fq '::sysinit:/etc/init.d/rcS S boot' /mnt/usb/etc/inittab ||
+  fail '/etc/inittab lacks the OpenWrt sysinit action'
+echo 'NSLU2_USB_INIT_CHAIN_OK: init,preinit,procd,ubusd'
+
+[ -L /mnt/usb/etc/rc.d/S10boot ] ||
+  fail '/etc/rc.d/S10boot is not a symbolic link'
+[ "$(readlink /mnt/usb/etc/rc.d/S10boot 2>/dev/null)" = ../init.d/boot ] ||
+  fail '/etc/rc.d/S10boot target mismatch'
+[ -L /mnt/usb/etc/rc.d/S20network ] ||
+  fail '/etc/rc.d/S20network is not a symbolic link'
+[ "$(readlink /mnt/usb/etc/rc.d/S20network 2>/dev/null)" = ../init.d/network ] ||
+  fail '/etc/rc.d/S20network target mismatch'
+grep -Fq '/bin/config_generate' /mnt/usb/etc/init.d/boot ||
+  fail '/etc/init.d/boot does not invoke config_generate'
+echo 'NSLU2_USB_SERVICE_CHAIN_OK: ubus,netifd,boot,network,dhcp'
+
+kernel_release="$(uname -r 2>/dev/null)" || kernel_release=
+[ "$kernel_release" = 6.12.33 ] ||
+  fail "kernel release mismatch: ${kernel_release:-missing} expected=6.12.33"
+[ -s "/mnt/usb/lib/modules/$kernel_release/modules.builtin" ] ||
+  fail "module metadata missing for kernel $kernel_release"
+echo "NSLU2_USB_MODULE_ABI_OK: kernel=$kernel_release"
+
+apk_arch="$(head -n 1 /mnt/usb/etc/apk/arch 2>/dev/null)" || apk_arch=
+[ "$apk_arch" = armeb_xscale ] ||
+  fail "APK architecture mismatch: ${apk_arch:-missing} expected=armeb_xscale"
+for package in base-files kernel procd ubusd netifd; do
+  grep -Fxq "P:$package" /mnt/usb/lib/apk/db/installed ||
+    fail "required APK package metadata missing: $package"
+done
+echo 'NSLU2_USB_PACKAGE_METADATA_OK: arch=armeb_xscale packages=base-files,kernel,procd,ubusd,netifd'
+
+for generated in \
+  /mnt/usb/etc/config/network \
+  /mnt/usb/etc/config/system \
+  /mnt/usb/etc/board.json; do
+  [ ! -e "$generated" ] ||
+    fail "pristine first-boot path already exists: $generated"
+done
+echo 'NSLU2_USB_PRISTINE_CONFIG_OK: network,system,board.json absent'
+
+loader_state=verified
 ca_state=absent
 for ca_path in \
   /mnt/usb/etc/ssl/certs/ca-certificates.crt \
@@ -660,6 +762,7 @@ echo "NSLU2_USB_MEMORY: stage=after-unmount available_kib=$memory_after_unmount"
 sync
 trap - EXIT HUP INT TERM
 echo 'NSLU2_USB_UNMOUNT_OK'
+echo 'NSLU2_USB_HANDOFF_READY: schema=4 mode=readonly-preflight'
 echo 'NSLU2_USB_INSPECTION_COMPLETE'
 EOF
 chmod 0755 "$stage/sbin/inspect-usb-readonly"
@@ -683,6 +786,25 @@ expected_rootfs_manifest="$stage/etc/nslu2-expected-rootfs.sha256"
 : > "$expected_rootfs_manifest"
 for expected_path in \
   bin/busybox \
+  bin/ubus \
+  sbin/init \
+  sbin/procd \
+  sbin/ubusd \
+  sbin/netifd \
+  lib/libc.so \
+  etc/preinit \
+  etc/inittab \
+  etc/init.d/boot \
+  etc/init.d/network \
+  lib/functions.sh \
+  lib/functions/preinit.sh \
+  lib/functions/system.sh \
+  lib/preinit/99_10_run_init \
+  lib/netifd/proto/dhcp.sh \
+  lib/netifd/dhcp.script \
+  lib/modules/6.12.33/modules.builtin \
+  etc/apk/arch \
+  lib/apk/db/installed \
   lib/firmware/NPE-B \
   bin/config_generate \
   etc/board.d/02_network \
@@ -697,7 +819,7 @@ for expected_path in \
   test "${#expected_digest}" -eq 64
   printf '%s  %s\n' "$expected_digest" "$expected_path" >> "$expected_rootfs_manifest"
 done
-test "$(wc -l < "$expected_rootfs_manifest")" -eq 5
+test "$(wc -l < "$expected_rootfs_manifest")" -eq 24
 firmware_entry="$(tar -tzf "$archive" | awk '$0=="./lib/firmware/NPE-B" || $0=="lib/firmware/NPE-B" { found=$0 } END { print found }')"
 test -n "$firmware_entry"
 tar -xOzf "$archive" "$firmware_entry" > "$stage/lib/firmware/NPE-B"
@@ -712,7 +834,7 @@ test -x "$stage/sbin/nslu2-test"
 test -x "$stage/sbin/nslu2-buttond"
 test -x "$stage/sbin/nslu2-shutdown"
 test -s "$stage/etc/nslu2-expected-rootfs.sha256"
-test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 5
+test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 24
 sh -n "$stage/sbin/nslu2-test-ram"
 sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
