@@ -523,11 +523,13 @@ blockdev --setro /dev/sda1 ||
 echo 'NSLU2_USB_BLOCK_RO_OK'
 
 memory_before_read="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_before_read=unavailable
+echo "NSLU2_USB_MEMORY: stage=before-read available_kib=$memory_before_read"
 read_uptime_start="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_start=unavailable
 if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then
   read_uptime_end="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_end=unavailable
+  memory_after_read="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_after_read=unavailable
   echo "NSLU2_USB_READ_SAMPLE_OK: bytes=8388608 uptime_start=$read_uptime_start uptime_end=$read_uptime_end"
-  echo "NSLU2_USB_MEMORY: stage=after-read-before-mount available_kib=$memory_before_read"
+  echo "NSLU2_USB_MEMORY: stage=after-read-before-mount available_kib=$memory_after_read"
 else
   fail '8 MiB block-read sample failed'
 fi
@@ -587,8 +589,13 @@ echo 'NSLU2_USB_FILES_OK'
 usb_busybox_elf_ident="$(
   hexdump -n 6 -v -e '6/1 "%02x"' /mnt/usb/bin/busybox 2>/dev/null
 )" || usb_busybox_elf_ident=
+usb_busybox_machine="$(
+  hexdump -s 18 -n 2 -v -e '2/1 "%02x"' /mnt/usb/bin/busybox 2>/dev/null
+)" || usb_busybox_machine=
 [ "$usb_busybox_elf_ident" = 7f454c460102 ] ||
   fail "OpenWrt BusyBox ABI mismatch: elf_ident=${usb_busybox_elf_ident:-missing} expected=7f454c460102"
+[ "$usb_busybox_machine" = 0028 ] ||
+  fail "OpenWrt BusyBox machine mismatch: e_machine=${usb_busybox_machine:-missing} expected=0028"
 echo 'NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big'
 
 loader_state=absent
