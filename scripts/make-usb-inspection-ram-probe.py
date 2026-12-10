@@ -147,6 +147,9 @@ def validate_entries(entries):
         b"trap 'shutdown_request reboot' TERM",
         b'/sbin/nslu2-shutdown "$action"',
         b"/sbin/nslu2-buttond &",
+        b"NSLU2_TEST_ATTESTATION_READY: schema=1",
+        b"/tmp/nslu2-ram-attestation",
+        b"sha256sum /tmp/nslu2-ram-tests.log",
     )
     for marker in init_required:
         if init.count(marker) != 1:
@@ -157,6 +160,7 @@ def validate_entries(entries):
     if init.count(b"/sbin/nslu2-test-ram") != 1:
         raise ValueError("PID 1 must auto-run the RAM test helper exactly once")
     for forbidden in (b"/sbin/nslu2-test disk", b"/sbin/nslu2-test all",
+                      b"/sbin/nslu2-test campaign",
                       b"/sbin/inspect-usb-readonly"):
         if forbidden in init:
             raise ValueError(f"PID 1 contains forbidden disk-test path: {forbidden!r}")
@@ -234,10 +238,15 @@ def validate_entries(entries):
     if dispatcher.count(b"blockdev --getro") != 2:
         raise ValueError("Diagnostic dispatcher must verify both block read-only flags")
     for marker in (b"disk --confirm-readonly", b"all --confirm-readonly",
+                   b"campaign --confirm-readonly",
                    b"NSLU2_TEST_BEGIN: suite=disk",
                    b"NSLU2_TEST_BEGIN: suite=all",
+                   b"NSLU2_TEST_BEGIN: suite=campaign",
+                   b"NSLU2_TEST_REUSE: suite=ram",
+                   b"NSLU2_CAMPAIGN_SUMMARY: schema=1",
                    b"NSLU2_TEST_COMPLETE: suite=disk",
-                   b"NSLU2_TEST_COMPLETE: suite=all"):
+                   b"NSLU2_TEST_COMPLETE: suite=all",
+                   b"NSLU2_TEST_COMPLETE: suite=campaign"):
         if marker not in dispatcher:
             raise ValueError(f"Diagnostic dispatcher missing marker: {marker!r}")
     for forbidden in (b"--setrw", b"blockdev --setro", b"mount -t",
@@ -324,7 +333,9 @@ def validate_entries(entries):
         b"blockdev --getro /dev/sda",
         b"blockdev --getro /dev/sda1",
         b"NSLU2_USB_BLOCK_RO_OK",
+        b"NSLU2_USB_TOPOLOGY",
         b"NSLU2_USB_PARTITION_MAP_OK",
+        b"NSLU2_USB_GEOMETRY_OK",
         b"NSLU2_USB_READ_SAMPLE_OK: bytes=8388608",
         b"mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         b"NSLU2_USB_MOUNT_POLICY_OK",
@@ -344,6 +355,7 @@ def validate_entries(entries):
         b"NSLU2_USB_HASHES_OK",
         b"NSLU2_USB_HANDOFF_READY: schema=4",
         b"NSLU2_USB_SPACE_OK",
+        b"NSLU2_USB_ZERO_WRITES_OK",
         EXPECTED_USB_SERIAL.encode(), EXPECTED_LABEL.encode(), EXPECTED_UUID.encode(),
     )
     for marker in required:
@@ -368,7 +380,9 @@ def validate_entries(entries):
 
     marker_chain = (
         b"NSLU2_USB_ENUM_OK",
+        b"NSLU2_USB_TOPOLOGY",
         b"NSLU2_USB_PARTITION_MAP_OK",
+        b"NSLU2_USB_GEOMETRY_OK",
         b"NSLU2_USB_ID_OK",
         b"NSLU2_USB_BLOCK_RO_OK",
         b"NSLU2_USB_READ_SAMPLE_OK",
@@ -387,6 +401,7 @@ def validate_entries(entries):
         b"NSLU2_USB_NETWORK_CONFIG_OK",
         b"NSLU2_USB_HASHES_OK",
         b"NSLU2_USB_SPACE_OK",
+        b"NSLU2_USB_ZERO_WRITES_OK",
         b"NSLU2_USB_UNMOUNT_OK",
         b"NSLU2_USB_HANDOFF_READY",
         b"NSLU2_USB_INSPECTION_COMPLETE",
@@ -408,6 +423,7 @@ def validate_entries(entries):
     umount_at = helper.index(b"umount /mnt/usb")
     if not (helper.index(b"NSLU2_USB_READ_SAMPLE_OK") < mount_at <
             helper.index(b"NSLU2_USB_MOUNT_RO_OK") < umount_at <
+            helper.index(b"NSLU2_USB_ZERO_WRITES_OK") <
             helper.index(b"NSLU2_USB_UNMOUNT_OK")):
         raise ValueError("Inspection helper mount/unmount ordering is unsafe")
 
@@ -698,15 +714,18 @@ def main():
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
         "diagnostics": {
-            "version": 5,
+            "version": 6,
             "auto_run": "/sbin/nslu2-test-ram",
             "automatic_suites": ["ram"],
             "manual_dispatcher": "/sbin/nslu2-test",
-            "manual_modes": ["ram", "disk", "all"],
+            "manual_modes": ["ram", "disk", "all", "campaign"],
             "disk_confirmation": "--confirm-readonly",
             "disk_delegate": "/sbin/inspect-usb-readonly",
             "disk_auto_run": False,
             "ram_log": "/tmp/nslu2-ram-tests.log",
+            "ram_attestation": "/tmp/nslu2-ram-attestation",
+            "disk_log": "/tmp/nslu2-disk-tests.log",
+            "campaign_summary": "/tmp/nslu2-campaign-summary",
             "expected_rootfs_hash_manifest":
                 "/etc/nslu2-expected-rootfs.sha256",
             "ram_coverage": [
@@ -716,7 +735,8 @@ def main():
                 "mtd-write-policy", "rtc-metadata",
             ],
             "disk_coverage": [
-                "exact-media-and-partition-map", "block-read-only",
+                "exact-media-and-partition-map", "usb-topology-and-geometry",
+                "block-read-only", "zero-write-counters",
                 "usb-link-and-read-timing", "8-mib-read-sample",
                 "ext4-ro-noload-policy",
                 "kernel-error-screen", "openwrt-readiness",
@@ -736,7 +756,7 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
-        "Diagnostics v5: the RAM suite adds passive running-kernel MTD flag evidence; the schema-4 disk/all handoff contract remains unchanged.",
+        "Diagnostics v6: one campaign reuses a same-boot RAM attestation, runs the guarded disk suite, and records USB topology, geometry, and zero-write evidence; schema-4 USB handoff remains unchanged.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",

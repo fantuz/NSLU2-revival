@@ -120,9 +120,29 @@ def validate_dispatcher(dispatcher):
         if forbidden in dispatcher:
             fail(f"dispatcher bypasses guarded helper: {forbidden}")
 
-    disk_match = re.search(r"run_disk\(\) \{(.*?)\n\}\n\ncase", dispatcher, re.S)
+    for literal in (
+        "/tmp/nslu2-ram-attestation",
+        "/tmp/nslu2-disk-tests.log",
+        "/tmp/nslu2-campaign-summary",
+        "NSLU2_TEST_CAMPAIGN_ATTESTATION_CHECK",
+        "NSLU2_TEST_REUSE: suite=ram",
+        "NSLU2_CAMPAIGN_SUMMARY: schema=1",
+        "sha256sum \"$ram_log_path\"",
+        "NSLU2_TEST_BEGIN: suite=campaign version=1",
+        "campaign --confirm-readonly",
+    ):
+        if literal not in dispatcher:
+            fail(f"campaign dispatcher literal missing: {literal}")
+    if re.search(
+        r"(?m)^\s*(?:\.|source)\s+[\"']?\$ram_attestation_path", dispatcher
+    ):
+        fail("campaign must parse, not source, the RAM attestation")
+
+    disk_match = re.search(
+        r"run_disk_body\(\) \{(.*?)\n\}\n\nrun_disk\(\)", dispatcher, re.S
+    )
     if disk_match is None:
-        fail("cannot isolate run_disk function")
+        fail("cannot isolate run_disk_body function")
     disk = disk_match.group(1)
     disk_required = (
         "NSLU2_TEST_BEGIN: suite=disk",
@@ -155,6 +175,68 @@ def validate_dispatcher(dispatcher):
         < disk.index("NSLU2_TEST_FAILED: suite=disk")
     ):
         fail("disk dispatcher ordering is invalid")
+
+    disk_wrapper_match = re.search(
+        r"run_disk\(\) \{(.*?)\n\}\n\nwrite_campaign_summary\(\)",
+        dispatcher,
+        re.S,
+    )
+    if disk_wrapper_match is None:
+        fail("cannot isolate disk logging wrapper")
+    disk_wrapper = disk_wrapper_match.group(1)
+    for literal in (
+        ': > "$disk_log_path"',
+        'run_disk_body > "$disk_log_path" 2>&1',
+        'cat "$disk_log_path"',
+    ):
+        if literal not in disk_wrapper:
+            fail(f"disk logging wrapper literal missing: {literal}")
+
+    campaign_match = re.search(
+        r"\n  campaign\)(.*?)\n  all\)", dispatcher, re.S
+    )
+    if campaign_match is None:
+        fail("cannot isolate campaign-mode case")
+    campaign = campaign_match.group(1)
+    campaign_required = (
+        "--confirm-readonly",
+        "NSLU2_TEST_BEGIN: suite=campaign",
+        "reuse_ram_attestation",
+        "NSLU2_TEST_SKIP: disk reason=ram-attestation-invalid",
+        "run_disk",
+        "write_campaign_summary",
+        "NSLU2_TEST_RESULT: suite=campaign status=FAIL stage=ram-attestation",
+        "NSLU2_TEST_RESULT: suite=campaign status=FAIL stage=disk",
+        "NSLU2_TEST_RESULT: suite=campaign status=FAIL stage=summary",
+        "NSLU2_TEST_RESULT: suite=campaign status=PASS",
+        "NSLU2_TEST_COMPLETE: suite=campaign",
+        "NSLU2_TEST_FAILED: suite=campaign",
+    )
+    for literal in campaign_required:
+        if literal not in campaign:
+            fail(f"campaign-mode literal missing: {literal}")
+    if "run_ram" in campaign:
+        fail("campaign mode must reuse, not rerun, the RAM suite")
+    if not campaign.index("reuse_ram_attestation") < campaign.index("run_disk"):
+        fail("campaign mode does not validate RAM before disk")
+
+    for literal in (
+        "attested_schema",
+        "attested_boot_id",
+        "attested_status",
+        "attested_log_path",
+        "attested_log_sha256",
+        "current_boot_id",
+        "computed_log_sha256",
+        "ram-begin-marker-missing",
+        "ram-pass-marker-missing",
+        "ram-complete-marker-missing",
+        "ram-failure-marker-present",
+        "summary_sha256",
+        "failure_stage=",
+    ):
+        if literal not in dispatcher:
+            fail(f"campaign attestation/summary assertion missing: {literal}")
 
     all_match = re.search(r"\n  all\)(.*?)\n  \*\) usage", dispatcher, re.S)
     if all_match is None:

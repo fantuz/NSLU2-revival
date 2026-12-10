@@ -166,6 +166,59 @@ jobs:
             | tee out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
           grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK' \
             out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
+          campaign_fixture="$testroot/tmp/campaign-fixture"
+          mkdir -p "$campaign_fixture"
+          fixture_boot_id=11111111-2222-4333-8444-555555555555
+          printf '%s\n' "$fixture_boot_id" > "$campaign_fixture/boot-id"
+          {
+            echo "NSLU2_TEST_BEGIN: suite=ram version=2 boot_id=$fixture_boot_id"
+            echo 'NSLU2_TEST_RESULT: suite=ram status=PASS passed=1 failed=0 warned=0'
+            echo 'NSLU2_TEST_COMPLETE: suite=ram'
+          } > "$campaign_fixture/ram.log"
+          fixture_sha="$(sha256sum "$campaign_fixture/ram.log" | cut -d ' ' -f 1)"
+          write_attestation() {
+            fixture_status="$1"
+            fixture_attested_boot="$2"
+            fixture_attested_sha="$3"
+            {
+              echo 'schema=1'
+              echo "boot_id=$fixture_attested_boot"
+              echo "status=$fixture_status"
+              echo "log_path=$campaign_fixture/ram.log"
+              echo "log_sha256=$fixture_attested_sha"
+            } > "$campaign_fixture/attestation"
+          }
+          check_attestation() {
+            env \
+              NSLU2_TEST_CAMPAIGN_ATTESTATION_CHECK=1 \
+              NSLU2_TEST_BOOT_ID_PATH="$campaign_fixture/boot-id" \
+              NSLU2_TEST_RAM_LOG_PATH="$campaign_fixture/ram.log" \
+              NSLU2_TEST_RAM_ATTESTATION_PATH="$campaign_fixture/attestation" \
+              "$@" "$testroot/sbin/nslu2-test"
+          }
+          write_attestation pass "$fixture_boot_id" "$fixture_sha"
+          check_attestation sh \
+            | tee out/usb-inspection-rootfs/campaign-attestation-dash.txt
+          grep -Fq 'NSLU2_TEST_REUSE: suite=ram' \
+            out/usb-inspection-rootfs/campaign-attestation-dash.txt
+          native_busybox=out/usb-inspection-rootfs/busybox-native-pty-test
+          check_attestation "$native_busybox" sh \
+            | tee out/usb-inspection-rootfs/campaign-attestation-busybox.txt
+          grep -Fq 'NSLU2_TEST_REUSE: suite=ram' \
+            out/usb-inspection-rootfs/campaign-attestation-busybox.txt
+          write_attestation fail "$fixture_boot_id" "$fixture_sha"
+          ! check_attestation sh > "$campaign_fixture/failed-status.txt" 2>&1
+          grep -Fq 'reason=ram-status-not-pass' "$campaign_fixture/failed-status.txt"
+          write_attestation pass 99999999-2222-4333-8444-555555555555 "$fixture_sha"
+          ! check_attestation sh > "$campaign_fixture/stale-boot.txt" 2>&1
+          grep -Fq 'reason=stale-boot-id' "$campaign_fixture/stale-boot.txt"
+          write_attestation pass "$fixture_boot_id" \
+            0000000000000000000000000000000000000000000000000000000000000000
+          ! check_attestation sh > "$campaign_fixture/bad-hash.txt" 2>&1
+          grep -Fq 'reason=log-sha256-mismatch' "$campaign_fixture/bad-hash.txt"
+          printf 'schema=1\n' > "$campaign_fixture/attestation"
+          ! check_attestation sh > "$campaign_fixture/incomplete.txt" 2>&1
+          grep -Fq 'reason=malformed-boot-id' "$campaign_fixture/incomplete.txt"
           file "$testroot/sbin/nslu2-buttond" \
             | tee out/usb-inspection-rootfs/nslu2-buttond-file.txt
           grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
@@ -201,6 +254,7 @@ jobs:
           test "$(grep -Fc '/sbin/nslu2-test-ram' "$testroot/sbin/init")" -eq 1
           ! grep -Fq '/sbin/nslu2-test disk' "$testroot/sbin/init"
           ! grep -Fq '/sbin/nslu2-test all' "$testroot/sbin/init"
+          ! grep -Fq '/sbin/nslu2-test campaign' "$testroot/sbin/init"
           ! grep -Fq '/sbin/inspect-usb-readonly' "$testroot/sbin/init"
           python3 - "$testroot/sbin/init" "$testroot/sbin/nslu2-shutdown" <<'PY'
           from pathlib import Path
@@ -219,7 +273,12 @@ jobs:
           assert init.count('/sbin/nslu2-shutdown "$action"') == 1
           assert init.count('/sbin/nslu2-buttond &') == 1
           assert re.search(r'(?m)^\s*shutdown_in_progress=0\s*$', init)
-          assert ' -f' not in init
+          for forced_action in (
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          ):
+              assert forced_action not in init
 
           required = (
               'NSLU2_SHUTDOWN_BEGIN',
@@ -261,6 +320,7 @@ jobs:
           for forbidden in (
               '/sbin/nslu2-test disk',
               '/sbin/nslu2-test all',
+              '/sbin/nslu2-test campaign',
               '/sbin/inspect-usb-readonly',
           ):
               assert forbidden not in init
@@ -287,6 +347,9 @@ jobs:
           assert dispatcher.count('blockdev --getro') == 2
           assert 'disk --confirm-readonly' in dispatcher
           assert 'all --confirm-readonly' in dispatcher
+          assert 'campaign --confirm-readonly' in dispatcher
+          assert 'NSLU2_TEST_REUSE: suite=ram' in dispatcher
+          assert 'NSLU2_CAMPAIGN_SUMMARY: schema=1' in dispatcher
           for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
                             'umount ', 'mkfs', 'fsck', '/dev/mtd',
                             'flash_erase', 'nandwrite'):
@@ -315,6 +378,12 @@ jobs:
           grep -Fq 'blockdev --getro /dev/sda1' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_TOPOLOGY:' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_GEOMETRY_OK:' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_ZERO_WRITES_OK:' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_INSPECTION_COMPLETE' \
             "$testroot/sbin/inspect-usb-readonly"
@@ -433,6 +502,7 @@ jobs:
           test "$(grep -Fc '/sbin/nslu2-test-ram' init.txt)" -eq 1
           ! grep -Fq '/sbin/nslu2-test disk' init.txt
           ! grep -Fq '/sbin/nslu2-test all' init.txt
+          ! grep -Fq '/sbin/nslu2-test campaign' init.txt
           for trap_line in \
             "trap 'shutdown_request halt' USR1" \
             "trap 'shutdown_request poweroff' USR2" \
@@ -458,6 +528,7 @@ jobs:
           for forbidden in (
               '/sbin/nslu2-test disk',
               '/sbin/nslu2-test all',
+              '/sbin/nslu2-test campaign',
               '/sbin/inspect-usb-readonly',
           ):
               assert forbidden not in init
@@ -482,6 +553,9 @@ jobs:
           assert dispatcher.count('blockdev --getro') == 2
           assert 'disk --confirm-readonly' in dispatcher
           assert 'all --confirm-readonly' in dispatcher
+          assert 'campaign --confirm-readonly' in dispatcher
+          assert 'NSLU2_TEST_REUSE: suite=ram' in dispatcher
+          assert 'NSLU2_CAMPAIGN_SUMMARY: schema=1' in dispatcher
           assert dispatcher.index('/sbin/nslu2-test-ram') < \
               dispatcher.index('/sbin/inspect-usb-readonly')
           for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
@@ -506,7 +580,12 @@ jobs:
               assert init.count(line) == 1
           assert init.count('/sbin/nslu2-shutdown "$action"') == 1
           assert init.count('/sbin/nslu2-buttond &') == 1
-          assert ' -f' not in init
+          for forced_action in (
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          ):
+              assert forced_action not in init
 
           required = (
               'NSLU2_SHUTDOWN_BEGIN',
@@ -538,6 +617,9 @@ jobs:
           grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
             inspect-usb-readonly
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_TOPOLOGY:' inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_GEOMETRY_OK:' inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_ZERO_WRITES_OK:' inspect-usb-readonly
           ! grep -Fq -- '--setrw' inspect-usb-readonly
           python3 ../../scripts/validate-inspection-helper.py \
             inspect-usb-readonly nslu2-expected-rootfs.sha256
@@ -592,15 +674,18 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 5,
+              'version': 6,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',
-              'manual_modes': ['ram', 'disk', 'all'],
+              'manual_modes': ['ram', 'disk', 'all', 'campaign'],
               'disk_confirmation': '--confirm-readonly',
               'disk_delegate': '/sbin/inspect-usb-readonly',
               'disk_auto_run': False,
               'ram_log': '/tmp/nslu2-ram-tests.log',
+              'ram_attestation': '/tmp/nslu2-ram-attestation',
+              'disk_log': '/tmp/nslu2-disk-tests.log',
+              'campaign_summary': '/tmp/nslu2-campaign-summary',
               'expected_rootfs_hash_manifest':
                   '/etc/nslu2-expected-rootfs.sha256',
               'ram_coverage': [
@@ -610,7 +695,9 @@ jobs:
                   'mtd-write-policy', 'rtc-metadata',
               ],
               'disk_coverage': [
-                  'exact-media-and-partition-map', 'block-read-only',
+                  'exact-media-and-partition-map',
+                  'usb-topology-and-geometry', 'block-read-only',
+                  'zero-write-counters',
                   'usb-link-and-read-timing', '8-mib-read-sample',
                   'ext4-ro-noload-policy',
                   'kernel-error-screen', 'openwrt-readiness',

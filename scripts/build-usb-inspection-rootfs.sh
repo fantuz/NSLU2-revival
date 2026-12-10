@@ -358,11 +358,23 @@ else
   dmesg
 fi
 ram_test_state=fail
+ram_attestation=/tmp/nslu2-ram-attestation
+: > "$ram_attestation"
 if /sbin/nslu2-test-ram >/tmp/nslu2-ram-tests.log 2>&1; then
   ram_test_state=pass
 fi
+ram_test_boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" || ram_test_boot_id=unavailable
+ram_test_log_sha256="$(sha256sum /tmp/nslu2-ram-tests.log 2>/dev/null | cut -d ' ' -f 1)" || ram_test_log_sha256=unavailable
+{
+  echo 'schema=1'
+  echo "boot_id=$ram_test_boot_id"
+  echo "status=$ram_test_state"
+  echo 'log_path=/tmp/nslu2-ram-tests.log'
+  echo "log_sha256=$ram_test_log_sha256"
+} > "$ram_attestation"
 cat /tmp/nslu2-ram-tests.log
 echo "NSLU2_TEST_BOOT_STATUS: ram=$ram_test_state log=/tmp/nslu2-ram-tests.log"
+echo "NSLU2_TEST_ATTESTATION_READY: schema=1 status=$ram_test_state boot_id=$ram_test_boot_id log_sha256=$ram_test_log_sha256 path=$ram_attestation"
 # The first hardware trial lost the one-shot userspace lines but retained later
 # heartbeats. Repeat all data needed to recover the gated network session on
 # output-only serial. The random token is still never sent over the network.
@@ -411,7 +423,7 @@ IFS= read -r entered || exit 1
 case "$entered" in
   "$expected")
     echo 'NSLU2_NET_LOGIN_ACCEPTED'
-    echo 'NSLU2_TEST_COMMANDS: nslu2-test ram | nslu2-test disk --confirm-readonly | nslu2-test all --confirm-readonly'
+    echo 'NSLU2_TEST_COMMANDS: nslu2-test campaign --confirm-readonly | nslu2-test ram | nslu2-test disk --confirm-readonly | nslu2-test all --confirm-readonly'
     exec /bin/sh -i
     ;;
   *) echo 'Denied'; exit 1 ;;
@@ -441,6 +453,17 @@ fail() {
   exit 1
 }
 
+block_write_fingerprint() {
+  block_stat_path="$1"
+  set -- $(cat "$block_stat_path/stat" 2>/dev/null) || return 1
+  [ "$#" -ge 7 ] || return 1
+  case "$5:$7" in
+    *[!0-9:]*) return 1 ;;
+    :) return 1 ;;
+  esac
+  echo "$5:$7"
+}
+
 [ -b /dev/sda ] || fail '/dev/sda is not a block device'
 [ -b /dev/sda1 ] || fail '/dev/sda1 is not a block device'
 [ "$(cat /sys/class/block/sda/dev 2>/dev/null)" = 8:0 ] ||
@@ -463,6 +486,12 @@ done
 
 serial_matches=0
 usb_link_speed=unavailable
+usb_sysfs_path=unavailable
+usb_busnum=unavailable
+usb_devnum=unavailable
+usb_devpath=unavailable
+usb_vendor=unavailable
+usb_product=unavailable
 for serial_file in /sys/bus/usb/devices/*/serial; do
   [ -f "$serial_file" ] || continue
   serial="$(cat "$serial_file" 2>/dev/null)" || serial=
@@ -470,13 +499,35 @@ for serial_file in /sys/bus/usb/devices/*/serial; do
     "$expected_serial")
       [ "$serial_matches" = 0 ] || fail 'expected USB serial is ambiguous'
       serial_matches=1
-      usb_link_speed="$(cat "${serial_file%/serial}/speed" 2>/dev/null)" || usb_link_speed=unavailable
+      usb_sysfs_path="${serial_file%/serial}"
+      usb_link_speed="$(cat "$usb_sysfs_path/speed" 2>/dev/null)" || usb_link_speed=unavailable
+      usb_busnum="$(cat "$usb_sysfs_path/busnum" 2>/dev/null)" || usb_busnum=unavailable
+      usb_devnum="$(cat "$usb_sysfs_path/devnum" 2>/dev/null)" || usb_devnum=unavailable
+      usb_devpath="$(cat "$usb_sysfs_path/devpath" 2>/dev/null)" || usb_devpath=unavailable
+      usb_vendor="$(cat "$usb_sysfs_path/idVendor" 2>/dev/null)" || usb_vendor=unavailable
+      usb_product="$(cat "$usb_sysfs_path/idProduct" 2>/dev/null)" || usb_product=unavailable
       ;;
   esac
 done
 [ "$serial_matches" = 1 ] || fail 'expected USB serial not present'
 echo 'NSLU2_USB_ENUM_OK'
 echo "NSLU2_USB_LINK: speed_mbps=$usb_link_speed"
+for numeric_value in "$usb_busnum" "$usb_devnum"; do
+  case "$numeric_value" in
+    ''|*[!0-9]*) fail 'USB topology has a malformed bus or device number' ;;
+  esac
+done
+case "$usb_link_speed" in
+  ''|*[!0-9.]*) fail 'USB topology has a malformed link speed' ;;
+esac
+case "$usb_devpath" in
+  ''|*[!0-9.-]*) fail 'USB topology has a malformed device path' ;;
+esac
+case "$usb_vendor:$usb_product" in
+  *[!0-9a-fA-F:]*) fail 'USB topology has malformed vendor/product IDs' ;;
+  :) fail 'USB topology is missing vendor/product IDs' ;;
+esac
+echo "NSLU2_USB_TOPOLOGY: sysfs=$usb_sysfs_path busnum=$usb_busnum devnum=$usb_devnum devpath=$usb_devpath speed_mbps=$usb_link_speed vendor=$usb_vendor product=$usb_product"
 
 partition_matches=0
 for part_path in /sys/class/block/sda[0-9]*; do
@@ -492,6 +543,30 @@ for part_path in /sys/class/block/sda[0-9]*; do
 done
 [ "$partition_matches" = 1 ] || fail 'expected exactly one partition: sda1'
 echo 'NSLU2_USB_PARTITION_MAP_OK'
+
+disk_sectors="$(cat /sys/class/block/sda/size 2>/dev/null)" || disk_sectors=unavailable
+disk_removable="$(cat /sys/class/block/sda/removable 2>/dev/null)" || disk_removable=unavailable
+logical_block_size="$(cat /sys/class/block/sda/queue/logical_block_size 2>/dev/null)" || logical_block_size=unavailable
+physical_block_size="$(cat /sys/class/block/sda/queue/physical_block_size 2>/dev/null)" || physical_block_size=unavailable
+partition_start="$(cat /sys/class/block/sda1/start 2>/dev/null)" || partition_start=unavailable
+partition_sectors="$(cat /sys/class/block/sda1/size 2>/dev/null)" || partition_sectors=unavailable
+for numeric_value in \
+  "$disk_sectors" "$disk_removable" "$logical_block_size" \
+  "$physical_block_size" "$partition_start" "$partition_sectors"; do
+  case "$numeric_value" in
+    ''|*[!0-9]*) fail 'disk geometry contains a malformed numeric field' ;;
+  esac
+done
+[ "$disk_removable" = 1 ] || fail 'selected USB disk is not marked removable'
+[ "$disk_sectors" -gt 0 ] || fail 'disk sector count is zero'
+[ "$logical_block_size" -gt 0 ] || fail 'logical block size is zero'
+[ "$physical_block_size" -gt 0 ] || fail 'physical block size is zero'
+[ "$partition_start" -gt 0 ] || fail 'partition start sector is zero'
+[ "$partition_sectors" -gt 0 ] || fail 'partition sector count is zero'
+partition_end=$((partition_start + partition_sectors))
+[ "$partition_end" -le "$disk_sectors" ] ||
+  fail 'partition extends past the selected disk'
+echo "NSLU2_USB_GEOMETRY_OK: disk_sectors_512=$disk_sectors removable=$disk_removable logical_block_bytes=$logical_block_size physical_block_bytes=$physical_block_size partition_start_512=$partition_start partition_sectors_512=$partition_sectors partition_end_512=$partition_end"
 
 blkid_output="$(blkid /dev/sda1 2>/dev/null)" ||
   fail 'blkid could not identify /dev/sda1'
@@ -512,6 +587,11 @@ grep -Eq '^/dev/sda(1)? ' /proc/mounts &&
 grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/mnt/usb is already mounted'
 echo 'NSLU2_USB_ID_OK'
+
+disk_write_before="$(block_write_fingerprint /sys/class/block/sda)" ||
+  fail 'could not read whole-disk write counters before inspection'
+partition_write_before="$(block_write_fingerprint /sys/class/block/sda1)" ||
+  fail 'could not read partition write counters before inspection'
 
 blockdev --setro /dev/sda ||
   fail 'could not set /dev/sda read-only at the block layer'
@@ -758,9 +838,18 @@ grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/dev/sda lost block-layer read-only state after unmount'
 [ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
   fail '/dev/sda1 lost block-layer read-only state after unmount'
+sync
+disk_write_after="$(block_write_fingerprint /sys/class/block/sda)" ||
+  fail 'could not read whole-disk write counters after inspection'
+partition_write_after="$(block_write_fingerprint /sys/class/block/sda1)" ||
+  fail 'could not read partition write counters after inspection'
+[ "$disk_write_after" = "$disk_write_before" ] ||
+  fail "whole-disk write counters changed: before=$disk_write_before after=$disk_write_after"
+[ "$partition_write_after" = "$partition_write_before" ] ||
+  fail "partition write counters changed: before=$partition_write_before after=$partition_write_after"
+echo "NSLU2_USB_ZERO_WRITES_OK: disk_writes_sectors=$disk_write_after partition_writes_sectors=$partition_write_after"
 memory_after_unmount="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_after_unmount=unavailable
 echo "NSLU2_USB_MEMORY: stage=after-unmount available_kib=$memory_after_unmount"
-sync
 trap - EXIT HUP INT TERM
 echo 'NSLU2_USB_UNMOUNT_OK'
 echo 'NSLU2_USB_HANDOFF_READY: schema=4 mode=readonly-preflight'
@@ -849,11 +938,19 @@ python3 "$repo_root/scripts/validate-inspection-helper.py" \
 test "$(grep -Fc '/sbin/nslu2-test-ram' "$stage/sbin/init")" -eq 1
 ! grep -Fq '/sbin/nslu2-test disk' "$stage/sbin/init"
 ! grep -Fq '/sbin/nslu2-test all' "$stage/sbin/init"
+! grep -Fq '/sbin/nslu2-test campaign' "$stage/sbin/init"
 ! grep -Fq '/sbin/inspect-usb-readonly' "$stage/sbin/init"
 test "$(grep -Fc '/sbin/nslu2-test-ram' "$stage/sbin/nslu2-test")" -eq 1
 test "$(grep -Fc '/sbin/inspect-usb-readonly' "$stage/sbin/nslu2-test")" -eq 1
 grep -Fq 'disk --confirm-readonly' "$stage/sbin/nslu2-test"
 grep -Fq 'all --confirm-readonly' "$stage/sbin/nslu2-test"
+grep -Fq 'campaign --confirm-readonly' "$stage/sbin/nslu2-test"
+grep -Fq 'NSLU2_TEST_ATTESTATION_READY: schema=1' "$stage/sbin/init"
+grep -Fq 'NSLU2_TEST_REUSE: suite=ram' "$stage/sbin/nslu2-test"
+grep -Fq 'NSLU2_CAMPAIGN_SUMMARY: schema=1' "$stage/sbin/nslu2-test"
+grep -Fq 'NSLU2_USB_TOPOLOGY:' "$stage/sbin/inspect-usb-readonly"
+grep -Fq 'NSLU2_USB_GEOMETRY_OK:' "$stage/sbin/inspect-usb-readonly"
+grep -Fq 'NSLU2_USB_ZERO_WRITES_OK:' "$stage/sbin/inspect-usb-readonly"
 for marker in \
   'NSLU2_TEST_BEGIN: suite=ram' \
   'NSLU2_TEST_PASS: ram.' \

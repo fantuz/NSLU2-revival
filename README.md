@@ -24,7 +24,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 | Network recovery path | The IXP4xx NPE-B Ethernet path reaches 100 Mb/s, obtains a real `192.168.2.x` lease from the home router, and serves a boot-token-gated shell on TCP 2323. The factory address is known from RedBoot; the current RAM diagnostic refuses DHCP unless it can read, apply, and verify that same factory MAC. The combined acceptance run remains pending. |
 | RedBoot and flash safety | [OEM RedBoot 1.92 is catchable over Ethernet](tests/redboot-first-session-2026-12-08.md), and the improved helper can retain an interactive console. No project test has written RedBoot, SysConf, Loader, Kernel, Ramdisk, the FIS directory, or any other flash region. |
 | Spare USB root | The exact published OpenWrt root archive is on an expendable ext4 key. Hardware has enumerated the key and read it, but the [first inspection candidate was retired](tests/usb-inspection-hardware-2026-12-10.md) after a manual read-only mount allowed ext4 orphan cleanup. The replacement procedure sets both disk and partition read-only at the block layer before mounting. |
-| Combined diagnostic | [Diagnostics v4](tests/combined-usb-power-control-hardware-plan.md) is merged, green, checksum-pinned, and ready for hardware. It adds a block-read-only, 24-file hash-pinned OpenWrt `init`/`procd`/`ubus`/`netifd` handoff preflight. The physical RAM/USB/front-button acceptance run remains pending; diagnostics v3 is retained only as a historical fallback. |
+| Combined diagnostic | Diagnostics v6 adds a same-boot RAM attestation, a one-command campaign, passive USB topology/geometry evidence, and before/after zero-write counters around the existing block-read-only, 24-file hash-pinned OpenWrt handoff preflight. The [hardware plan](tests/combined-usb-power-control-hardware-plan.md) remains pinned to the older accepted artifact until [the generated repin task](https://github.com/fantuz/NSLU2-revival/issues/48) is complete. The physical RAM/USB/front-button acceptance run remains pending. |
 | OpenWrt USB boot | Not yet claimed. The prepared USB root has not run as `/`, `procd` has not been observed as PID 1, and no writable `switch_root` test has been attempted. The guarded handoff is the next stage only after the combined read-only gate passes. |
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
@@ -53,7 +53,7 @@ The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/kra
 
 ## Milestones
 
-1. Run `/sbin/nslu2-test all --confirm-readonly`, prove the block-layer read-only flags, 24-file OpenWrt handoff chain, clean unmount, and front-button power-off.
+1. Run `/sbin/nslu2-test campaign --confirm-readonly`, reuse the verified automatic RAM result, prove the block-layer read-only flags, zero-write counters, 24-file OpenWrt handoff chain, clean unmount, and front-button power-off.
 2. Back up and check the expendable key on the Linux host, then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
 3. Perform one controlled writable `switch_root` trial and observe `procd` as PID 1, `/dev/sda1` as the root filesystem, home-router DHCP, the factory MAC, memory headroom, remote access, and a clean shutdown followed by a clean host-side filesystem check.
 4. Repeat the cold TFTP/handoff cycle before testing persistence or target-side power control.
