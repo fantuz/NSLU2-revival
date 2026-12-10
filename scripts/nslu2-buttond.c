@@ -51,13 +51,27 @@ struct evdev_source {
 
 static int console_fd = -1;
 
+static void write_log_bytes(int fd, const char *data, size_t length)
+{
+	while (length > 0) {
+		ssize_t written = write(fd, data, length);
+
+		if (written < 0 && errno == EINTR)
+			continue;
+		if (written <= 0)
+			return;
+		data += (size_t)written;
+		length -= (size_t)written;
+	}
+}
+
 static void log_line(const char *line)
 {
 	size_t length = strlen(line);
 	int fd = console_fd >= 0 ? console_fd : STDERR_FILENO;
 
-	(void)write(fd, line, length);
-	(void)write(fd, "\n", 1);
+	write_log_bytes(fd, line, length);
+	write_log_bytes(fd, "\n", 1);
 }
 
 static void latch_init(struct press_latch *latch, bool initially_pressed)
