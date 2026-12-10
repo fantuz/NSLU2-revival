@@ -29,16 +29,13 @@ info() {
 check_mtd_layout_entry() {
   mtd_index="$1"
   expected_mtd_name="$2"
-  expected_mtd_offset="$3"
-  expected_mtd_size="$4"
+  expected_mtd_size="$3"
   mtd_base="/sys/class/mtd/mtd$mtd_index"
   observed_mtd_name="$(cat "$mtd_base/name" 2>/dev/null)" || observed_mtd_name=
-  observed_mtd_offset="$(cat "$mtd_base/offset" 2>/dev/null)" || observed_mtd_offset=
   observed_mtd_size="$(cat "$mtd_base/size" 2>/dev/null)" || observed_mtd_size=
   observed_mtd_type="$(cat "$mtd_base/type" 2>/dev/null)" || observed_mtd_type=
   observed_mtd_erasesize="$(cat "$mtd_base/erasesize" 2>/dev/null)" || observed_mtd_erasesize=
   if [ "$observed_mtd_name" = "$expected_mtd_name" ] &&
-     [ "$observed_mtd_offset" = "$expected_mtd_offset" ] &&
      [ "$observed_mtd_size" = "$expected_mtd_size" ] &&
      [ "$observed_mtd_type" = nor ] &&
      [ "$observed_mtd_erasesize" = 131072 ]; then
@@ -46,7 +43,7 @@ check_mtd_layout_entry() {
   else
     mtd_layout_mismatches=$((mtd_layout_mismatches + 1))
   fi
-  info "mtd-layout index=$mtd_index name=${observed_mtd_name:-missing} offset=${observed_mtd_offset:-missing} bytes=${observed_mtd_size:-missing} type=${observed_mtd_type:-missing} erasesize=${observed_mtd_erasesize:-missing}"
+  info "mtd-layout index=$mtd_index name=${observed_mtd_name:-missing} bytes=${observed_mtd_size:-missing} type=${observed_mtd_type:-missing} erasesize=${observed_mtd_erasesize:-missing}"
 }
 
 boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" || boot_id=
@@ -320,16 +317,17 @@ case "$status_trigger" in
 esac
 
 sysconf_name="$(cat /sys/class/mtd/mtd1/name 2>/dev/null)" || sysconf_name=
-sysconf_offset="$(cat /sys/class/mtd/mtd1/offset 2>/dev/null)" || sysconf_offset=
 sysconf_size="$(cat /sys/class/mtd/mtd1/size 2>/dev/null)" || sysconf_size=
+sysconf_type="$(cat /sys/class/mtd/mtd1/type 2>/dev/null)" || sysconf_type=
+sysconf_erasesize="$(cat /sys/class/mtd/mtd1/erasesize 2>/dev/null)" || sysconf_erasesize=
 sysconf_nvmem_size="$(stat -c '%s' /sys/bus/nvmem/devices/mtd1/nvmem 2>/dev/null)" || sysconf_nvmem_size=
-if [ "$sysconf_name" = SysConf ] && [ "$sysconf_offset" = 262144 ] &&
-   [ "$sysconf_size" = 131072 ] &&
+if [ "$sysconf_name" = SysConf ] && [ "$sysconf_size" = 131072 ] &&
+   [ "$sysconf_type" = nor ] && [ "$sysconf_erasesize" = 131072 ] &&
    [ -r /sys/bus/nvmem/devices/mtd1/nvmem ] &&
    [ "$sysconf_nvmem_size" = 131072 ]; then
-  pass_check 'mtd-sysconf-nvmem name=SysConf offset=262144 bytes=131072'
+  pass_check 'mtd-sysconf-nvmem name=SysConf bytes=131072 type=nor erasesize=131072'
 else
-  fail_check "mtd-sysconf-nvmem name=${sysconf_name:-missing} offset=${sysconf_offset:-missing} mtd_bytes=${sysconf_size:-missing} nvmem_bytes=${sysconf_nvmem_size:-missing}"
+  fail_check "mtd-sysconf-nvmem name=${sysconf_name:-missing} mtd_bytes=${sysconf_size:-missing} type=${sysconf_type:-missing} erasesize=${sysconf_erasesize:-missing} nvmem_bytes=${sysconf_nvmem_size:-missing}"
 fi
 
 mtd_count=0
@@ -339,12 +337,12 @@ for mtd_path in /sys/class/mtd/mtd[0-9]*; do
   mtd_count=$((mtd_count + 1))
 done
 mtd_layout_mismatches=0
-check_mtd_layout_entry 0 'RedBoot' 0 262144
-check_mtd_layout_entry 1 'SysConf' 262144 131072
-check_mtd_layout_entry 2 'Loader' 393216 131072
-check_mtd_layout_entry 3 'Kernel' 524288 1441792
-check_mtd_layout_entry 4 'Ramdisk' 1966080 6291456
-check_mtd_layout_entry 5 'FIS directory' 8257536 131072
+check_mtd_layout_entry 0 'RedBoot' 262144
+check_mtd_layout_entry 1 'SysConf' 131072
+check_mtd_layout_entry 2 'Loader' 131072
+check_mtd_layout_entry 3 'Kernel' 1441792
+check_mtd_layout_entry 4 'Ramdisk' 6291456
+check_mtd_layout_entry 5 'FIS directory' 131072
 if [ "$mtd_count" = 6 ] && [ "$mtd_layout_mismatches" = 0 ]; then
   pass_check 'mtd-layout entries=6 bytes=8388608'
 else

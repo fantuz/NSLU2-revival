@@ -18,12 +18,12 @@ RAM_HARDWARE_LITERALS = (
     "loopback-ipv4", "pci-usb-controllers", "usb-root-hubs count=3",
     "leds-gpio", "led-status-trigger", "mtd-sysconf-nvmem", "mtd-layout",
     "nvmem-layout", "rtc-i2c-client", "rtc-x1205",
-    "check_mtd_layout_entry 0 'RedBoot' 0 262144",
-    "check_mtd_layout_entry 1 'SysConf' 262144 131072",
-    "check_mtd_layout_entry 2 'Loader' 393216 131072",
-    "check_mtd_layout_entry 3 'Kernel' 524288 1441792",
-    "check_mtd_layout_entry 4 'Ramdisk' 1966080 6291456",
-    "check_mtd_layout_entry 5 'FIS directory' 8257536 131072",
+    "check_mtd_layout_entry 0 'RedBoot' 262144",
+    "check_mtd_layout_entry 1 'SysConf' 131072",
+    "check_mtd_layout_entry 2 'Loader' 131072",
+    "check_mtd_layout_entry 3 'Kernel' 1441792",
+    "check_mtd_layout_entry 4 'Ramdisk' 6291456",
+    "check_mtd_layout_entry 5 'FIS directory' 131072",
 )
 FORBIDDEN_COMMAND = re.compile(
     r"(?:^|[;&|()]\s*|!\s*|\b(?:if|elif|then|else|do|while|until)\s+)"

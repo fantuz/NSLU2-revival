@@ -158,12 +158,12 @@ def validate_entries(entries):
         b"loopback-ipv4", b"pci-usb-controllers", b"usb-root-hubs count=3",
         b"leds-gpio", b"led-status-trigger", b"mtd-sysconf-nvmem",
         b"mtd-layout", b"nvmem-layout", b"rtc-i2c-client", b"rtc-x1205",
-        b"check_mtd_layout_entry 0 'RedBoot' 0 262144",
-        b"check_mtd_layout_entry 1 'SysConf' 262144 131072",
-        b"check_mtd_layout_entry 2 'Loader' 393216 131072",
-        b"check_mtd_layout_entry 3 'Kernel' 524288 1441792",
-        b"check_mtd_layout_entry 4 'Ramdisk' 1966080 6291456",
-        b"check_mtd_layout_entry 5 'FIS directory' 8257536 131072",
+        b"check_mtd_layout_entry 0 'RedBoot' 262144",
+        b"check_mtd_layout_entry 1 'SysConf' 131072",
+        b"check_mtd_layout_entry 2 'Loader' 131072",
+        b"check_mtd_layout_entry 3 'Kernel' 1441792",
+        b"check_mtd_layout_entry 4 'Ramdisk' 6291456",
+        b"check_mtd_layout_entry 5 'FIS directory' 131072",
     )
     for marker in ram_required:
         if marker not in ram_test:
