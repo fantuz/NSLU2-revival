@@ -13,6 +13,7 @@ import io
 import json
 import lzma
 from pathlib import Path
+import re
 import stat
 import struct
 import subprocess
@@ -30,6 +31,12 @@ FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 EXPECTED_USB_SERIAL = "4C530599950804111501"
 EXPECTED_LABEL = "NSLU2ROOT"
 EXPECTED_UUID = "832aa223-f21c-49bc-aa9a-d960e51333be"
+EXPECTED_ROOTFS_HASH_PATHS = (
+    "lib/firmware/NPE-B",
+    "bin/config_generate",
+    "etc/board.d/02_network",
+    "etc/openwrt_release",
+)
 DIAGNOSTIC_BASELINE_BYTES = 623_460
 DIAGNOSTIC_BUDGET_BYTES = 786_432
 
@@ -138,27 +145,62 @@ def validate_entries(entries):
     for marker in (b"NSLU2_TEST_BEGIN: suite=ram",
                    b"NSLU2_TEST_PASS: ram.",
                    b"NSLU2_TEST_FAIL: ram.",
+                   b"NSLU2_TEST_WARN: ram.",
+                   b"NSLU2_TEST_INFO: ram.",
                    b"NSLU2_TEST_RESULT: suite=ram",
                    b"NSLU2_TEST_COMPLETE: suite=ram",
                    b"NSLU2_TEST_FAILED: suite=ram"):
         if marker not in ram_test:
             raise ValueError(f"RAM test helper missing marker: {marker!r}")
+    ram_required = (
+        b"gpio-controller", b"gpio-poweroff-driver", b"button-backend",
+        b"telnet-listener-socket", b"eth0-driver", b"loopback-device",
+        b"loopback-ipv4", b"pci-usb-controllers", b"usb-root-hubs count=3",
+        b"leds-gpio", b"led-status-trigger", b"mtd-sysconf-nvmem",
+        b"mtd-layout", b"nvmem-layout", b"rtc-i2c-client", b"rtc-x1205",
+        b"check_mtd_layout_entry 0 'RedBoot' 262144",
+        b"check_mtd_layout_entry 1 'SysConf' 131072",
+        b"check_mtd_layout_entry 2 'Loader' 131072",
+        b"check_mtd_layout_entry 3 'Kernel' 1441792",
+        b"check_mtd_layout_entry 4 'Ramdisk' 6291456",
+        b"check_mtd_layout_entry 5 'FIS directory' 131072",
+    )
+    for marker in ram_required:
+        if marker not in ram_test:
+            raise ValueError(f"RAM test helper missing hardware check: {marker!r}")
+    ram_sections = (
+        b"ram.free", b"ram.uptime", b"ram.processes", b"ram.ip-address",
+        b"ram.ip-route", b"ram.ip-neigh", b"ram.listeners",
+        b"ram.platform-power", b"ram.button", b"ram.pci", b"ram.usb",
+        b"ram.leds", b"ram.rtc", b"ram.mtd-metadata",
+        b"ram.nvmem-metadata",
+    )
+    section_offsets = []
+    for section in ram_sections:
+        literal = b"NSLU2_TEST_SECTION: " + section
+        if ram_test.count(literal) != 1:
+            raise ValueError(f"RAM test section missing or duplicated: {section!r}")
+        section_offsets.append(ram_test.index(literal))
+    if section_offsets != sorted(section_offsets):
+        raise ValueError("RAM test sections are out of order")
     for forbidden in (b"/dev/sd", b"/dev/mtd", b"--setrw",
                       b"/sbin/inspect-usb-readonly"):
         if forbidden in ram_test:
             raise ValueError(f"RAM test helper contains disk/flash path: {forbidden!r}")
-    forbidden_ram_commands = {
-        b"mount", b"umount", b"blockdev", b"blkid", b"dd", b"mknod",
-        b"mdev", b"fdisk", b"sfdisk", b"mkfs", b"fsck", b"flash_erase",
-        b"nandwrite", b"chroot", b"pivot_root", b"switch_root", b"reboot",
-        b"poweroff", b"halt",
-    }
+    forbidden_ram_commands = (
+        rb"mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|sfdisk|mkfs|"
+        rb"fsck|flash_erase|nandwrite|chroot|pivot_root|switch_root|reboot|"
+        rb"poweroff|halt"
+    )
+    forbidden_command_pattern = re.compile(
+        rb"(?:^|[;&|()]\s*|!\s*|\b(?:if|elif|then|else|do|while|until)\s+)"
+        rb"(?:busybox\s+)?(?:" + forbidden_ram_commands + rb")(?:\s|$)"
+    )
     for line in ram_test.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith(b"#"):
             continue
-        command = stripped.split(None, 1)[0]
-        if command in forbidden_ram_commands:
+        if forbidden_command_pattern.search(stripped):
             raise ValueError(f"RAM test helper invokes forbidden command: {line!r}")
 
     dispatcher = entries["sbin/nslu2-test"][4]
@@ -227,6 +269,27 @@ def validate_entries(entries):
     if "mnt/usb" not in entries or not stat.S_ISDIR(entries["mnt/usb"][0]):
         raise ValueError("USB inspection rootfs missing /mnt/usb")
     _require_regular(entries, "sbin/inspect-usb-readonly", executable=True)
+    _require_regular(entries, "etc/nslu2-expected-rootfs.sha256")
+
+    expected_hashes = entries["etc/nslu2-expected-rootfs.sha256"][4].decode(
+        "ascii", errors="strict"
+    ).splitlines()
+    if len(expected_hashes) != len(EXPECTED_ROOTFS_HASH_PATHS):
+        raise ValueError("Expected-rootfs hash manifest must contain four lines")
+    parsed_hash_paths = []
+    for line in expected_hashes:
+        match = re.fullmatch(r"[0-9a-f]{64}  ([^/][^\r\n]*)", line)
+        if match is None:
+            raise ValueError(f"Malformed expected-rootfs hash line: {line!r}")
+        path = match.group(1)
+        if path.startswith("/") or ".." in Path(path).parts:
+            raise ValueError(f"Unsafe expected-rootfs hash path: {path!r}")
+        parsed_hash_paths.append(path)
+    if tuple(parsed_hash_paths) != EXPECTED_ROOTFS_HASH_PATHS:
+        raise ValueError(
+            "Unexpected expected-rootfs hash paths: "
+            f"{tuple(parsed_hash_paths)!r}"
+        )
 
     helper = entries["sbin/inspect-usb-readonly"][4]
     required = (
@@ -235,17 +298,98 @@ def validate_entries(entries):
         b"blockdev --getro /dev/sda",
         b"blockdev --getro /dev/sda1",
         b"NSLU2_USB_BLOCK_RO_OK",
+        b"NSLU2_USB_PARTITION_MAP_OK",
+        b"NSLU2_USB_READ_SAMPLE_OK: bytes=8388608",
         b"mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
+        b"NSLU2_USB_MOUNT_POLICY_OK",
+        b"NSLU2_USB_NO_ORPHAN_WRITE_OK",
+        b"NSLU2_USB_KERNEL_ERRORS_OK",
+        b"NSLU2_USB_NETWORK_CONFIG_OK",
+        b"sha256sum -c /etc/nslu2-expected-rootfs.sha256",
+        b"NSLU2_USB_HASHES_OK",
+        b"NSLU2_USB_SPACE_OK",
         EXPECTED_USB_SERIAL.encode(), EXPECTED_LABEL.encode(), EXPECTED_UUID.encode(),
     )
     for marker in required:
         if marker not in helper:
             raise ValueError(f"Inspection helper missing required literal: {marker!r}")
     for forbidden in (b"--setrw", b"mount -o rw", b"remount", b"mkfs", b"fsck",
-                      b"pivot_root", b"switch_root", b"chroot", b"dd of=",
+                      b"pivot_root", b"switch_root", b"chroot",
                       b"/dev/mtd", b"flash_erase", b"fis write", b"fis erase"):
         if forbidden in helper:
             raise ValueError(f"Inspection helper contains forbidden operation: {forbidden!r}")
+
+    safe_dd = b"if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then"
+    dd_lines = []
+    for raw_line in helper.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(b"#"):
+            continue
+        if re.search(rb"(?<![A-Za-z0-9_])dd(?![A-Za-z0-9_])", line):
+            dd_lines.append(line)
+    if dd_lines != [safe_dd]:
+        raise ValueError(f"Unexpected dd command lines: {dd_lines!r}")
+
+    marker_chain = (
+        b"NSLU2_USB_ENUM_OK",
+        b"NSLU2_USB_PARTITION_MAP_OK",
+        b"NSLU2_USB_ID_OK",
+        b"NSLU2_USB_BLOCK_RO_OK",
+        b"NSLU2_USB_READ_SAMPLE_OK",
+        b"NSLU2_USB_MOUNT_RO_OK",
+        b"NSLU2_USB_MOUNT_POLICY_OK",
+        b"NSLU2_USB_NO_ORPHAN_WRITE_OK",
+        b"NSLU2_USB_KERNEL_ERRORS_OK",
+        b"NSLU2_USB_FILES_OK",
+        b"NSLU2_USB_NETWORK_CONFIG_OK",
+        b"NSLU2_USB_HASHES_OK",
+        b"NSLU2_USB_SPACE_OK",
+        b"NSLU2_USB_UNMOUNT_OK",
+        b"NSLU2_USB_INSPECTION_COMPLETE",
+    )
+    marker_offsets = []
+    for marker in marker_chain:
+        if helper.count(marker) != 1:
+            raise ValueError(
+                f"Inspection helper marker missing or duplicated: {marker!r}"
+            )
+        marker_offsets.append(helper.index(marker))
+    if marker_offsets != sorted(marker_offsets):
+        raise ValueError("Inspection helper markers are out of order")
+
+    mount = b"mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb"
+    if helper.count(mount) != 1 or helper.count(b"umount /mnt/usb") != 1:
+        raise ValueError("Inspection helper must mount and unmount exactly once")
+    mount_at = helper.index(mount)
+    umount_at = helper.index(b"umount /mnt/usb")
+    if not (helper.index(b"NSLU2_USB_READ_SAMPLE_OK") < mount_at <
+            helper.index(b"NSLU2_USB_MOUNT_RO_OK") < umount_at <
+            helper.index(b"NSLU2_USB_UNMOUNT_OK")):
+        raise ValueError("Inspection helper mount/unmount ordering is unsafe")
+
+    safe_dd_at = helper.index(safe_dd)
+    block_marker_at = helper.index(b"NSLU2_USB_BLOCK_RO_OK")
+    mount_policy_at = helper.index(b"NSLU2_USB_MOUNT_POLICY_OK")
+    if not (block_marker_at < safe_dd_at <
+            helper.index(b"NSLU2_USB_READ_SAMPLE_OK") < mount_at):
+        raise ValueError("Inspection helper block-read ordering is unsafe")
+    for device, suffix in ((b"/dev/sda", rb"(?![0-9])"),
+                           (b"/dev/sda1", rb"\b")):
+        setro_pattern = re.compile(
+            rb"blockdev --setro " + re.escape(device) + suffix
+        )
+        setro_offsets = [match.start() for match in setro_pattern.finditer(helper)]
+        if len(setro_offsets) != 1 or setro_offsets[0] >= block_marker_at:
+            raise ValueError(f"Wrong setro guard for {device!r}")
+        getro_pattern = re.compile(
+            rb"blockdev --getro " + re.escape(device) + suffix
+        )
+        getro_offsets = [match.start() for match in getro_pattern.finditer(helper)]
+        if (not any(offset < block_marker_at for offset in getro_offsets) or
+                not any(mount_at < offset < mount_policy_at for offset in getro_offsets) or
+                not any(umount_at < offset < helper.index(b"NSLU2_USB_UNMOUNT_OK")
+                        for offset in getro_offsets)):
+            raise ValueError(f"Missing regional read-only verification for {device!r}")
 
 
 def make_initramfs(archive_path):
@@ -510,7 +654,7 @@ def main():
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
         "diagnostics": {
-            "version": 1,
+            "version": 2,
             "auto_run": "/sbin/nslu2-test-ram",
             "automatic_suites": ["ram"],
             "manual_dispatcher": "/sbin/nslu2-test",
@@ -519,6 +663,19 @@ def main():
             "disk_delegate": "/sbin/inspect-usb-readonly",
             "disk_auto_run": False,
             "ram_log": "/tmp/nslu2-ram-tests.log",
+            "expected_rootfs_hash_manifest":
+                "/etc/nslu2-expected-rootfs.sha256",
+            "ram_coverage": [
+                "network-and-listener", "memory-and-crng", "pci-usb",
+                "gpio-button-and-poweroff", "leds", "mtd-nvmem-metadata",
+                "rtc-metadata",
+            ],
+            "disk_coverage": [
+                "exact-media-and-partition-map", "block-read-only",
+                "8-mib-read-sample", "ext4-ro-noload-policy",
+                "kernel-error-screen", "openwrt-readiness",
+                "pinned-rootfs-hashes", "free-space", "clean-unmount",
+            ],
         },
     }
     (args.out / "manifest.json").write_text(
@@ -530,7 +687,7 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
-        "Diagnostics: RAM suite auto-runs once; disk/all suites require --confirm-readonly and retain the exact-media guard.",
+        "Diagnostics v2: expanded RAM hardware suite auto-runs once; disk/all suites require --confirm-readonly and perform one batched, guarded read-only inspection.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",

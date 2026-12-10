@@ -267,6 +267,9 @@ jobs:
           disk_call = dispatcher.index('/sbin/inspect-usb-readonly')
           assert ram_call < disk_call
           PY
+          python3 scripts/validate-diagnostic-suite.py \
+            "$testroot/sbin/nslu2-test-ram" \
+            "$testroot/sbin/nslu2-test"
           test -x "$testroot/sbin/inspect-usb-readonly"
           sh -n "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
@@ -291,34 +294,42 @@ jobs:
           sed '/^[[:space:]]*#/d' "$testroot/sbin/inspect-usb-readonly" \
             > "$helper_no_comments"
           ! grep -Eiq \
-            '(^|[^[:alnum:]_])(mkfs|fsck|fdisk|chroot|pivot_root|switch_root|flash_erase)([^[:alnum:]_]|$)|/dev/mtd|dd[[:space:]].*of=|mount[[:space:]].*(-o[[:space:]]*)?(rw|remount)' \
+            '(^|[^[:alnum:]_])(mkfs|fsck|fdisk|chroot|pivot_root|switch_root|flash_erase)([^[:alnum:]_]|$)|/dev/mtd|mount[[:space:]].*(-o[[:space:]]*)?(rw|remount)' \
             "$helper_no_comments"
           test "$(grep -Fc 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
             "$helper_no_comments")" -eq 1
           ! grep -Fq -- '--setrw' "$helper_no_comments"
-          python3 - "$helper_no_comments" <<'PY'
+          test -s "$testroot/etc/nslu2-expected-rootfs.sha256"
+          python3 scripts/validate-inspection-helper.py \
+            "$testroot/sbin/inspect-usb-readonly" \
+            "$testroot/etc/nslu2-expected-rootfs.sha256"
+          python3 - \
+            out/mini-os/openwrt-2025/rootfs.tar.gz \
+            "$testroot/etc/nslu2-expected-rootfs.sha256" <<'PY'
+          from hashlib import sha256
           from pathlib import Path
-          import re
+          import tarfile
           import sys
 
-          helper = Path(sys.argv[1]).read_text()
-          mount = 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb'
-          guard_patterns = (
-              r'blockdev --setro /dev/sda(?![0-9])',
-              r'blockdev --setro /dev/sda1\b',
-              r'blockdev --getro /dev/sda(?![0-9])',
-              r'blockdev --getro /dev/sda1\b',
+          archive_path, manifest_path = map(Path, sys.argv[1:])
+          expected = {}
+          with tarfile.open(archive_path, 'r:gz') as archive:
+              members = {
+                  member.name.removeprefix('./'): member
+                  for member in archive.getmembers()
+              }
+              for line in manifest_path.read_text().splitlines():
+                  digest, relative = line.split('  ', 1)
+                  source = archive.extractfile(members[relative])
+                  assert source is not None
+                  expected[relative] = sha256(source.read()).hexdigest()
+                  assert digest == expected[relative]
+          assert tuple(expected) == (
+              'lib/firmware/NPE-B',
+              'bin/config_generate',
+              'etc/board.d/02_network',
+              'etc/openwrt_release',
           )
-          assert helper.count(mount) == 1
-          mount_at = helper.index(mount)
-          for pattern in guard_patterns:
-              matches = list(re.finditer(pattern, helper))
-              assert len(matches) == 1
-              assert matches[0].start() < mount_at
-          marker = 'NSLU2_USB_BLOCK_RO_OK'
-          assert helper.count(marker) == 1
-          assert helper.index(marker) < mount_at
-          assert '--setrw' not in helper
           PY
 
       - name: Build the RAM-only USB inspection probe twice
@@ -349,6 +360,7 @@ jobs:
           grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-buttond$' cpio-list.txt
           grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test-ram$' cpio-list.txt
           grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test$' cpio-list.txt
+          grep -Eq '^-rw-r--r--.*[[:space:]]etc/nslu2-expected-rootfs.sha256$' cpio-list.txt
           cpio -i --to-stdout init \
             < nslu2-usb-inspection-initramfs.cpio > init.txt
           cpio -i --to-stdout sbin/inspect-usb-readonly \
@@ -361,6 +373,8 @@ jobs:
             < nslu2-usb-inspection-initramfs.cpio > nslu2-test-ram
           cpio -i --to-stdout sbin/nslu2-test \
             < nslu2-usb-inspection-initramfs.cpio > nslu2-test
+          cpio -i --to-stdout etc/nslu2-expected-rootfs.sha256 \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-expected-rootfs.sha256
           chmod 0755 nslu2-buttond
           sh -n init.txt
           sh -n inspect-usb-readonly
@@ -427,6 +441,8 @@ jobs:
                             'flash_erase', 'nandwrite'):
               assert forbidden not in dispatcher
           PY
+          python3 ../../scripts/validate-diagnostic-suite.py \
+            nslu2-test-ram nslu2-test
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -475,29 +491,11 @@ jobs:
             inspect-usb-readonly
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
           ! grep -Fq -- '--setrw' inspect-usb-readonly
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          helper = Path('inspect-usb-readonly').read_text()
-          mount = 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb'
-          guard_patterns = (
-              r'blockdev --setro /dev/sda(?![0-9])',
-              r'blockdev --setro /dev/sda1\b',
-              r'blockdev --getro /dev/sda(?![0-9])',
-              r'blockdev --getro /dev/sda1\b',
-          )
-          assert helper.count(mount) == 1
-          mount_at = helper.index(mount)
-          for pattern in guard_patterns:
-              matches = list(re.finditer(pattern, helper))
-              assert len(matches) == 1
-              assert matches[0].start() < mount_at
-          marker = 'NSLU2_USB_BLOCK_RO_OK'
-          assert helper.count(marker) == 1
-          assert helper.index(marker) < mount_at
-          assert '--setrw' not in helper
-          PY
+          python3 ../../scripts/validate-inspection-helper.py \
+            inspect-usb-readonly nslu2-expected-rootfs.sha256
+          tar -xOzf ../usb-inspection-rootfs/mini-rootfs.tar.gz \
+            ./etc/nslu2-expected-rootfs.sha256 \
+            | cmp - nslu2-expected-rootfs.sha256
           sha256sum -c sha256.txt
           cksum nslu2-usb-inspection-initramfs.cpio \
             nslu2-usb-inspection-kernel.bin | cmp - posix-cksum.txt
@@ -546,7 +544,7 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 1,
+              'version': 2,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',
@@ -555,6 +553,19 @@ jobs:
               'disk_delegate': '/sbin/inspect-usb-readonly',
               'disk_auto_run': False,
               'ram_log': '/tmp/nslu2-ram-tests.log',
+              'expected_rootfs_hash_manifest':
+                  '/etc/nslu2-expected-rootfs.sha256',
+              'ram_coverage': [
+                  'network-and-listener', 'memory-and-crng', 'pci-usb',
+                  'gpio-button-and-poweroff', 'leds', 'mtd-nvmem-metadata',
+                  'rtc-metadata',
+              ],
+              'disk_coverage': [
+                  'exact-media-and-partition-map', 'block-read-only',
+                  '8-mib-read-sample', 'ext4-ro-noload-policy',
+                  'kernel-error-screen', 'openwrt-readiness',
+                  'pinned-rootfs-hashes', 'free-space', 'clean-unmount',
+              ],
           }
           PY
 
@@ -567,3 +578,4 @@ jobs:
             out/usb-inspection-rootfs/
             out/usb-inspection-probe/
           if-no-files-found: error
+
