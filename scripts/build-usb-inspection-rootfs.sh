@@ -445,4 +445,3 @@ file "$out/busybox-native-pty-test" | grep -Eq 'x86-64|x86_64'
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 
-
