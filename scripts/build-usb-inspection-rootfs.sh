@@ -57,11 +57,13 @@ export KCONFIG_NOTIMESTAMP=1
 (
   cd "$src"
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT; do
     sed -i "/^CONFIG_${option}=/d; /^# CONFIG_${option} is not set$/d" .config
     printf 'CONFIG_%s=y\n' "$option" >> .config
   done
   sed -i '/^CONFIG_SH_IS_NONE=/d; /^# CONFIG_SH_IS_NONE is not set$/d' .config
+  sed -i '/^CONFIG_FEATURE_CALL_TELINIT=/d; /^# CONFIG_FEATURE_CALL_TELINIT is not set$/d' .config
+  printf '# CONFIG_FEATURE_CALL_TELINIT is not set\n' >> .config
   make ARCH=arm CROSS_COMPILE="$prefix" oldconfig < <(yes '' 2>/dev/null)
   grep -Fxq 'CONFIG_STATIC=y' .config
   grep -Fxq 'CONFIG_LFS=y' .config
@@ -75,7 +77,8 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LS=y' .config
   grep -Fxq 'CONFIG_DMESG=y' .config
   grep -Fxq 'CONFIG_SETSID=y' .config
-  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS BLOCKDEV MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64; do
+  grep -Fxq '# CONFIG_FEATURE_CALL_TELINIT is not set' .config
+  for option in BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE FEATURE_DEVPTS BLOCKDEV MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP TEST TEST1 TEST2 FEATURE_TEST_64 HALT POWEROFF REBOOT; do
     grep -Fxq "CONFIG_${option}=y" .config
   done
   cp .config "$out/busybox.config"
@@ -90,13 +93,80 @@ grep -Eq 'Machine:.*ARM' "$out/elf-header.txt"
 ! "${prefix}readelf" -d "$src/busybox" | grep -q NEEDED
 test -L "$work/rootfs/bin/sh"
 
+button_src="$repo_root/scripts/nslu2-buttond.c"
+test -s "$button_src"
+"$compiler" -std=c11 -Os -static -Wall -Wextra -Werror \
+  -o "$out/nslu2-buttond" "$button_src"
+"${prefix}readelf" -h "$out/nslu2-buttond" > "$out/nslu2-buttond-elf-header.txt"
+grep -Eq 'Data:.*big endian' "$out/nslu2-buttond-elf-header.txt"
+grep -Eq 'Machine:.*ARM' "$out/nslu2-buttond-elf-header.txt"
+! "${prefix}readelf" -l "$out/nslu2-buttond" | grep -q INTERP
+! "${prefix}readelf" -d "$out/nslu2-buttond" | grep -q NEEDED
+cc -std=c11 -Os -Wall -Wextra -Werror \
+  -o "$out/nslu2-buttond-native-test" "$button_src"
+"$out/nslu2-buttond-native-test" --self-test \
+  | tee "$out/nslu2-buttond-self-test.txt"
+grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' "$out/nslu2-buttond-self-test.txt"
+
 stage="$work/rootfs"
 mkdir -p "$stage/sbin" "$stage/etc" "$stage/dev/pts" "$stage/proc" "$stage/sys" "$stage/tmp" "$stage/root" "$stage/lib/firmware" "$stage/mnt/usb"
 rm -f "$stage/sbin/init"
 install -m 0755 "$repo_root/scripts/read-factory-mac.sh" "$stage/sbin/read-factory-mac"
 install -m 0755 "$repo_root/scripts/wait-crng.sh" "$stage/sbin/wait-crng"
+install -m 0755 "$out/nslu2-buttond" "$stage/sbin/nslu2-buttond"
 sh -n "$stage/sbin/read-factory-mac"
 sh -n "$stage/sbin/wait-crng"
+cat > "$stage/sbin/nslu2-shutdown" <<'EOF'
+#!/bin/sh
+# One cleanup path for manual halt/poweroff/reboot and the front button.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+action="$1"
+case "$action" in
+  halt|poweroff|reboot) ;;
+  *)
+    echo 'usage: nslu2-shutdown halt|poweroff|reboot' >&2
+    exit 2
+    ;;
+esac
+
+echo "NSLU2_SHUTDOWN_BEGIN: $action" >/dev/console
+cd / || {
+  echo 'NSLU2_SHUTDOWN_FAILED: could not change to /' >/dev/console
+  exit 1
+}
+
+if grep -q ' /mnt/usb ' /proc/mounts; then
+  if umount /mnt/usb; then
+    echo 'NSLU2_SHUTDOWN_USB_UNMOUNTED' >/dev/console
+  else
+    sync
+    echo 'NSLU2_SHUTDOWN_FAILED: /mnt/usb remains mounted' >/dev/console
+    exit 1
+  fi
+fi
+if grep -q ' /mnt/usb ' /proc/mounts; then
+  sync
+  echo 'NSLU2_SHUTDOWN_FAILED: /mnt/usb post-check failed' >/dev/console
+  exit 1
+fi
+
+sync
+echo "NSLU2_SHUTDOWN_SYNCED: $action" >/dev/console
+case "$action" in
+  halt) /sbin/halt -f ;;
+  poweroff) /sbin/poweroff -f ;;
+  reboot) /sbin/reboot -f ;;
+esac
+rc=$?
+echo "NSLU2_SHUTDOWN_FAILED: $action syscall returned $rc" >/dev/console
+# A successful reboot syscall never returns. Treat an unexpected zero return
+# as failure too, so PID 1 stays alive instead of exiting and panicking.
+[ "$rc" -ne 0 ] || rc=1
+exit "$rc"
+EOF
+chmod 0755 "$stage/sbin/nslu2-shutdown"
+sh -n "$stage/sbin/nslu2-shutdown"
 cat > "$stage/sbin/init" <<'EOF'
 #!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -107,6 +177,39 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
 mkdir -p /dev/pts
 exec </dev/null >/dev/console 2>&1
+shutdown_in_progress=0
+button_pid=
+
+start_button_listener() {
+  if [ -n "$button_pid" ] && kill -0 "$button_pid" 2>/dev/null; then
+    return
+  fi
+  /sbin/nslu2-buttond &
+  button_pid=$!
+  echo "NSLU2_BUTTOND_STARTED: pid=$button_pid"
+}
+
+shutdown_request() {
+  action="$1"
+  if [ "$shutdown_in_progress" != 0 ]; then
+    echo "NSLU2_SHUTDOWN_DUPLICATE_IGNORED: $action"
+    return
+  fi
+  shutdown_in_progress=1
+  if /sbin/nslu2-shutdown "$action"; then
+    # The final kernel syscall must not return on success.
+    echo "NSLU2_SHUTDOWN_ABORTED: $action returned unexpectedly"
+  else
+    echo "NSLU2_SHUTDOWN_ABORTED: $action"
+  fi
+  shutdown_in_progress=0
+  start_button_listener
+}
+
+trap 'shutdown_request halt' USR1
+trap 'shutdown_request poweroff' USR2
+trap 'shutdown_request reboot' TERM
+start_button_listener
 echo 'NSLU2_NET_INIT: RAM userspace reached; serial is output only'
 echo 'NSLU2_NET_IFACES:'
 ls /sys/class/net
@@ -408,6 +511,19 @@ chmod 1777 "$stage/tmp"
 test -x "$stage/sbin/init"
 test -x "$stage/sbin/read-factory-mac"
 test -x "$stage/sbin/wait-crng"
+test -x "$stage/sbin/nslu2-buttond"
+test -x "$stage/sbin/nslu2-shutdown"
+sh -n "$stage/sbin/nslu2-shutdown"
+grep -Fxq "trap 'shutdown_request halt' USR1" "$stage/sbin/init"
+grep -Fxq "trap 'shutdown_request poweroff' USR2" "$stage/sbin/init"
+grep -Fxq "trap 'shutdown_request reboot' TERM" "$stage/sbin/init"
+grep -Fq 'umount /mnt/usb' "$stage/sbin/nslu2-shutdown"
+grep -Fq '/sbin/halt -f' "$stage/sbin/nslu2-shutdown"
+grep -Fq '/sbin/poweroff -f' "$stage/sbin/nslu2-shutdown"
+grep -Fq '/sbin/reboot -f' "$stage/sbin/nslu2-shutdown"
+! grep -Eq 'umount[[:space:]]+-(f|l)' "$stage/sbin/nslu2-shutdown"
+! grep -Fq -- '--setrw' "$stage/sbin/nslu2-shutdown"
+! grep -Fq '/dev/mtd' "$stage/sbin/nslu2-shutdown"
 test -c "$stage/dev/console"
 test -b "$stage/dev/sda"
 test -b "$stage/dev/sda1"
@@ -451,9 +567,22 @@ file "$out/busybox-native-pty-test" | grep -Eq 'x86-64|x86_64'
   printf 'Machine: '
   "$compiler" -dumpmachine
   file "$out/busybox"
-  stat -c '%n %s bytes' "$out/busybox" "$out/busybox-native-pty-test" "$out/mini-rootfs.tar.gz"
-  (cd "$out" && sha256sum busybox busybox-native-pty-test busybox.config mini-rootfs.tar.gz)
+  stat -c '%n %s bytes' \
+    "$out/busybox" \
+    "$out/busybox-native-pty-test" \
+    "$out/nslu2-buttond" \
+    "$out/nslu2-buttond-native-test" \
+    "$out/mini-rootfs.tar.gz"
+  (cd "$out" && sha256sum \
+    busybox \
+    busybox-native-pty-test \
+    busybox.config \
+    nslu2-buttond \
+    nslu2-buttond-native-test \
+    mini-rootfs.tar.gz)
 } > "$out/manifest.txt"
 cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
+grep -E 'Class:|Data:|Machine:|Entry point address:' \
+  "$out/nslu2-buttond-elf-header.txt"
 
