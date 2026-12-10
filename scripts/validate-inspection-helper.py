@@ -134,10 +134,12 @@ def validate_helper(path):
         "sha256sum -c /etc/nslu2-expected-rootfs.sha256",
         "available_kib",
         "7f454c460102",
+        "expected=0028",
         "NSLU2_USB_SERVICE_PREREQS",
         "Out of memory",
         "page allocation failure",
         "uptime_start=",
+        "stage=before-read",
         "stage=after-unmount",
     )
     for literal in required:
