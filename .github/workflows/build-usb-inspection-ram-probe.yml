@@ -274,6 +274,7 @@ jobs:
             < nslu2-usb-inspection-initramfs.cpio > nslu2-shutdown
           cpio -i --to-stdout sbin/nslu2-buttond \
             < nslu2-usb-inspection-initramfs.cpio > nslu2-buttond
+          chmod 0755 nslu2-buttond
           sh -n init.txt
           sh -n inspect-usb-readonly
           sh -n nslu2-shutdown
