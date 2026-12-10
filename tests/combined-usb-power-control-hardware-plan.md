@@ -1,7 +1,9 @@
 # Combined USB and power-control hardware validation
 
-**Status:** ready for the first combined hardware run. Use only the green,
-post-merge artifact identified below.
+**Status:** diagnostics-v4 source is awaiting its green post-merge artifact.
+The table below deliberately retains the accepted diagnostics-v3 fallback;
+do not expect the v4 handoff-readiness markers from that fallback. Replace the
+table only after the v4 build is green and independently checksum-verified.
 
 The preceding run does not establish the block-device read-only state: the unit
 was shut down before `blockdev --getro` could be recorded. No `poweroff` command
@@ -34,8 +36,9 @@ must identify:
 - front power button GPIO 5 and hardware power-off GPIO 8;
 - `rear_reset_button_touched: false`; and
 - diagnostics schema version 3 with the expected-rootfs hash manifest at
-  `/etc/nslu2-expected-rootfs.sha256`. The manifest pins five USB-root files,
-  including `/bin/busybox` for the ABI check.
+  `/etc/nslu2-expected-rootfs.sha256`. This retained fallback pins five
+  USB-root files. Diagnostics v4 expands that manifest to the 24-file
+  OpenWrt init and package handoff chain described below.
 
 ## Safety and setup
 
@@ -101,7 +104,8 @@ failure must not close Telnet. After login, collect the complete report with:
 cat /tmp/nslu2-ram-tests.log
 ```
 
-The schema-v3 service block records available service memory after an 8 MiB
+Diagnostics v4 preserves the schema-v3 RAM service block, which records
+available service memory after an 8 MiB
 safety reserve, clock epoch for TLS validation, CRNG entropy, optional
 `/dev/hwrng`, file/PID/thread limits, DHCP-provided DNS addresses, and Ethernet
 error/drop counters. These are evidence or warnings, not application tests.
@@ -137,13 +141,20 @@ NSLU2_USB_MOUNT_POLICY_OK: options=<comma-separated-options>
 NSLU2_USB_NO_ORPHAN_WRITE_OK
 NSLU2_USB_KERNEL_ERRORS_OK
 NSLU2_USB_FILES_OK
-NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big
-NSLU2_USB_SERVICE_PREREQS: loader=<present-or-absent> ca_bundle=<present-or-absent> libcurl=<present-or-absent>
+NSLU2_USB_ABI_OK: machine=arm elf=32 endian=big files=busybox,init,procd,ubusd,netifd,ubus,libc
+NSLU2_USB_LOADER_OK: ld-musl-armeb.so.1 -> libc.so
+NSLU2_USB_INIT_CHAIN_OK: init,preinit,procd,ubusd
+NSLU2_USB_SERVICE_CHAIN_OK: ubus,netifd,boot,network,dhcp
+NSLU2_USB_MODULE_ABI_OK: kernel=6.12.33
+NSLU2_USB_PACKAGE_METADATA_OK: arch=armeb_xscale packages=base-files,kernel,procd,ubusd,netifd
+NSLU2_USB_PRISTINE_CONFIG_OK: network,system,board.json absent
+NSLU2_USB_SERVICE_PREREQS: loader=verified ca_bundle=<present-or-absent> libcurl=<present-or-absent>
 NSLU2_USB_NETWORK_CONFIG_OK
 NSLU2_USB_HASHES_OK
 NSLU2_USB_SPACE_OK: available_kib=<number>
 NSLU2_USB_MEMORY: stage=after-unmount available_kib=<number>
 NSLU2_USB_UNMOUNT_OK
+NSLU2_USB_HANDOFF_READY: schema=4 mode=readonly-preflight
 NSLU2_USB_INSPECTION_COMPLETE
 NSLU2_TEST_PASS: disk.guarded-helper
 NSLU2_TEST_PASS: disk.block-readonly disk=1 partition=1
@@ -162,11 +173,19 @@ the serial kernel log, `write access unavailable, skipping orphan cleanup` is
 acceptable; `orphan cleanup on readonly fs` anywhere in this RAM boot is a
 failure that must be investigated before another mount.
 
-The USB ABI gate checks ELF32, big-endian data and ARM `e_machine=0x0028` on
-the hash-pinned OpenWrt BusyBox. Loader, CA-bundle and libcurl presence is
-reported for later DNSProxy packaging but absence does not fail this safety
-run. The test downloads no GHCR content and makes no external DNS, HTTP or TLS
-request; compare the emitted platform tuple with OCI manifests off-device.
+The diagnostics-v4 USB gate checks ELF32, big-endian data and ARM
+`e_machine=0x0028` on the hash-pinned OpenWrt BusyBox, init, procd, ubusd,
+netifd, ubus and musl libc. It requires the exact
+`ld-musl-armeb.so.1 -> libc.so` loader link, the preinit/inittab chain, exact
+`S10boot` and `S20network` runtime links, both init scripts, both DHCP helpers,
+kernel `6.12.33` module metadata, APK architecture
+`armeb_xscale`, and package records for base-files, kernel, procd, ubusd and
+netifd. It also requires the fresh-key state: `network`, `system` and
+`board.json` have not yet been generated. This is a prerequisite for a later
+writable handoff, not a switch-root test. CA-bundle and libcurl presence remain
+informational for later DNSProxy packaging. The test downloads no GHCR content
+and makes no external DNS, HTTP or TLS request; compare the emitted platform
+tuple with OCI manifests off-device.
 
 To repeat every userspace diagnostic in one authenticated command, use
 `/sbin/nslu2-test all --confirm-readonly`. The combined mode runs RAM first and

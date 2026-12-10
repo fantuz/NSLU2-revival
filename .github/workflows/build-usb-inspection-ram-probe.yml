@@ -341,6 +341,25 @@ jobs:
                   assert digest == expected[relative]
           assert tuple(expected) == (
               'bin/busybox',
+              'bin/ubus',
+              'sbin/init',
+              'sbin/procd',
+              'sbin/ubusd',
+              'sbin/netifd',
+              'lib/libc.so',
+              'etc/preinit',
+              'etc/inittab',
+              'etc/init.d/boot',
+              'etc/init.d/network',
+              'lib/functions.sh',
+              'lib/functions/preinit.sh',
+              'lib/functions/system.sh',
+              'lib/preinit/99_10_run_init',
+              'lib/netifd/proto/dhcp.sh',
+              'lib/netifd/dhcp.script',
+              'lib/modules/6.12.33/modules.builtin',
+              'etc/apk/arch',
+              'lib/apk/db/installed',
               'lib/firmware/NPE-B',
               'bin/config_generate',
               'etc/board.d/02_network',
@@ -560,7 +579,7 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 3,
+              'version': 4,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',
@@ -582,7 +601,9 @@ jobs:
                   'usb-link-and-read-timing', '8-mib-read-sample',
                   'ext4-ro-noload-policy',
                   'kernel-error-screen', 'openwrt-readiness',
-                  'openwrt-abi-and-service-prereqs',
+                  'openwrt-abi-init-chain-and-service-prereqs',
+                  'procd-ubus-netifd-dhcp-service-chain',
+                  'kernel-package-and-pristine-firstboot-state',
                   'pinned-rootfs-hashes', 'free-space', 'clean-unmount',
               ],
           }
