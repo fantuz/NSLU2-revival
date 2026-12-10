@@ -1,9 +1,8 @@
 # Combined USB and power-control hardware validation
 
-**Status:** diagnostics-v4 source is awaiting its green post-merge artifact.
-The table below deliberately retains the accepted diagnostics-v3 fallback;
-do not expect the v4 handoff-readiness markers from that fallback. Replace the
-table only after the v4 build is green and independently checksum-verified.
+**Status:** ready for the first combined hardware run with the green,
+post-merge diagnostics-v4 artifact pinned below. Diagnostics v3 remains a
+historical fallback only; do not mix its sizes or checksums into this run.
 
 The preceding run does not establish the block-device read-only state: the unit
 was shut down before `blockdev --getro` could be recorded. No `poweroff` command
@@ -17,12 +16,14 @@ an older build.
 
 | Field | Accepted value |
 | --- | --- |
-| GitHub Actions `RUN_ID` | `48485918913` |
-| Artifact ID and ZIP SHA-256 | `16371154232`; `a0c9954cb9b2013b04f5cd38e8829672d91e90db5f0c9d7154e9c9f6ce4271dd` |
-| Artifact expiry | `2027-03-10` |
-| Source commit | `7bf3485207b4448aa816c70432d7a7095bbfbbe6` |
-| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `faa69663d6694956be1748ae6bf088d1c44cdb36abdb61e02d080570c1f2c5a5`; `3868804606 726028`; `726028`; `0x000b140c` |
-| Kernel SHA-256 / POSIX checksum / byte count / hex length | `9b1d0c14b217119b11d688a719c5ca838573695e60e4f9e9a51fa678d22e03d8`; `1720775016 3141223`; `3141223`; `0x002fee67` |
+| GitHub Actions `RUN_ID` | `48499704660` |
+| Artifact ID, ZIP byte count, and ZIP SHA-256 | `16379487233`; `5122997`; `4b45be60212941632d3507dd939c14b46cc2fc4321e4d838c008005a2ab2c256` |
+| Artifact expiry | `2027-03-10 07:54:24 UTC` |
+| Source commit | `99f34d8cf1b874943d4c670d37d4b5405a3b61b8` |
+| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `228f368386c661106d4d88bc386c1c0cbe46fa90c16009ae6c95003aa503756c`; `887781292 732292`; `732292`; `0x000b2c84` |
+| Initramfs load range / remaining diagnostic budget | `0x01d00000–0x01db2c83`; `54140` bytes below the `786432`-byte ceiling |
+| Kernel SHA-256 / POSIX checksum / byte count / hex length | `8b3d4a3b41d121d0de3ccc4cf2b58b6c327e02eb8f66e25a00309c85506d5c9c`; `3042348379 3141223`; `3141223`; `0x002fee67` |
+| Kernel load range | `0x01000000–0x012fee66` |
 
 The unpacked artifact must contain `manifest.json`, `manifest.txt`,
 `posix-cksum.txt`, `sha256.txt`,
@@ -35,10 +36,9 @@ must identify:
 - manual `halt`, `poweroff`, and `reboot` commands;
 - front power button GPIO 5 and hardware power-off GPIO 8;
 - `rear_reset_button_touched: false`; and
-- diagnostics schema version 3 with the expected-rootfs hash manifest at
-  `/etc/nslu2-expected-rootfs.sha256`. This retained fallback pins five
-  USB-root files. Diagnostics v4 expands that manifest to the 24-file
-  OpenWrt init and package handoff chain described below.
+- diagnostics schema version 4 with the 24-file expected-rootfs hash manifest
+  at `/etc/nslu2-expected-rootfs.sha256` and the OpenWrt init, service,
+  network, package, and first-boot handoff chain described below.
 
 ## Safety and setup
 
