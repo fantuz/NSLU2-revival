@@ -84,11 +84,76 @@ def validate_entries(entries):
         raise ValueError("Wrong /dev/console major/minor")
 
     for path in ("lib/firmware/NPE-B", "etc/udhcpc.script",
-                 "sbin/ram-login", "sbin/read-factory-mac", "sbin/wait-crng"):
+                 "sbin/ram-login", "sbin/read-factory-mac", "sbin/wait-crng",
+                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond"):
         _require_regular(entries, path)
     for path in ("etc/udhcpc.script", "sbin/ram-login",
-                 "sbin/read-factory-mac", "sbin/wait-crng"):
+                 "sbin/read-factory-mac", "sbin/wait-crng",
+                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond"):
         _require_regular(entries, path, executable=True)
+
+    buttond = entries["sbin/nslu2-buttond"][4]
+    if (len(buttond) < 20 or buttond[:4] != b"\x7fELF" or
+            buttond[4] != 1 or buttond[5] != 2 or
+            struct.unpack_from(">H", buttond, 18)[0] != 40):
+        raise ValueError("Packed button listener is not 32-bit big-endian ARM ELF")
+    for marker in (b"NSLU2_BUTTON_POWER_REQUEST",
+                   b"NSLU2_BUTTON_BACKEND: evdev",
+                   b"NSLU2_BUTTON_BACKEND: gpio-sysfs gpio=5",
+                   b"NSLU2_BUTTON_SELFTEST_OK"):
+        if marker not in buttond:
+            raise ValueError(f"Packed button listener missing marker: {marker!r}")
+    for forbidden in (b"/sbin/halt", b"/sbin/poweroff", b"/sbin/reboot"):
+        if forbidden in buttond:
+            raise ValueError(
+                f"Button listener bypasses PID 1 cleanup path: {forbidden!r}"
+            )
+
+    init = entries["sbin/init"][4]
+    init_required = (
+        b"trap 'shutdown_request halt' USR1",
+        b"trap 'shutdown_request poweroff' USR2",
+        b"trap 'shutdown_request reboot' TERM",
+        b'/sbin/nslu2-shutdown "$action"',
+        b"/sbin/nslu2-buttond &",
+    )
+    for marker in init_required:
+        if init.count(marker) != 1:
+            raise ValueError(
+                f"PID 1 init missing or duplicating shutdown literal: {marker!r}"
+            )
+
+    shutdown = entries["sbin/nslu2-shutdown"][4]
+    shutdown_required = (
+        b"NSLU2_SHUTDOWN_BEGIN",
+        b"cd /",
+        b"umount /mnt/usb",
+        b"/sbin/halt -f",
+        b"/sbin/poweroff -f",
+        b"/sbin/reboot -f",
+    )
+    for marker in shutdown_required:
+        if shutdown.count(marker) != 1:
+            raise ValueError(
+                f"Shutdown helper missing or duplicating required literal: {marker!r}"
+            )
+    unmount_at = shutdown.index(b"umount /mnt/usb")
+    try:
+        sync_at = shutdown.rindex(b"\nsync\n") + 1
+    except ValueError as error:
+        raise ValueError("Shutdown helper has no final sync command") from error
+    if unmount_at >= sync_at:
+        raise ValueError("Shutdown helper must attempt USB unmount before sync")
+    for command in (b"/sbin/halt -f", b"/sbin/poweroff -f", b"/sbin/reboot -f"):
+        if shutdown.index(command) <= sync_at:
+            raise ValueError(f"Shutdown final action precedes sync: {command!r}")
+    for forbidden in (b"umount -f", b"umount -l", b"--setrw", b"mount -o rw",
+                      b"remount", b"mkfs", b"fsck", b"/dev/mtd",
+                      b"flash_erase", b"fis write", b"fis erase"):
+        if forbidden in shutdown:
+            raise ValueError(
+                f"Shutdown helper contains forbidden operation: {forbidden!r}"
+            )
 
     if "dev/ptmx" not in entries or not stat.S_ISLNK(entries["dev/ptmx"][0]):
         raise ValueError("USB inspection rootfs missing /dev/ptmx symlink")
@@ -258,6 +323,36 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         dtb_path = Path(tmp) / "nslu2.dtb"
         dtb_path.write_bytes(raw[dtb_offset:])
+        power_button_code = int(subprocess.check_output(
+            ["fdtget", "-t", "x", str(dtb_path),
+             "/gpio_keys/button-power", "linux,code"],
+            text=True,
+        ).strip(), 16)
+        power_button_gpios = [int(value, 16) for value in subprocess.check_output(
+            ["fdtget", "-t", "x", str(dtb_path),
+             "/gpio_keys/button-power", "gpios"],
+            text=True,
+        ).split()]
+        poweroff_compatible = subprocess.check_output(
+            ["fdtget", "-t", "s", str(dtb_path),
+             "/gpio-poweroff", "compatible"],
+            text=True,
+        ).strip()
+        poweroff_gpios = [int(value, 16) for value in subprocess.check_output(
+            ["fdtget", "-t", "x", str(dtb_path),
+             "/gpio-poweroff", "gpios"],
+            text=True,
+        ).split()]
+        poweroff_timeout_ms = int(subprocess.check_output(
+            ["fdtget", "-t", "u", str(dtb_path),
+             "/gpio-poweroff", "timeout-ms"],
+            text=True,
+        ).strip())
+        if power_button_code != 116 or power_button_gpios[-2:] != [5, 0]:
+            raise ValueError("Appended DTB does not describe active-high GPIO 5 KEY_POWER")
+        if (poweroff_compatible != "gpio-poweroff" or
+                poweroff_gpios[-2:] != [8, 0] or poweroff_timeout_ms != 5000):
+            raise ValueError("Appended DTB does not describe the NSLU2 GPIO 8 poweroff")
         for property_name, value in (("linux,initrd-start", INITRAMFS_BASE),
                                      ("linux,initrd-end", initramfs_end)):
             subprocess.run(["fdtput", "-t", "x", str(dtb_path), "/chosen",
@@ -328,6 +423,23 @@ def main():
             "disk": {"path": "/dev/sda", "major": 8, "minor": 0},
             "partition": {"path": "/dev/sda1", "major": 8, "minor": 1},
         },
+        "power_control": {
+            "manual_commands": ["halt", "poweroff", "reboot"],
+            "pid1_signals": {
+                "SIGUSR1": "halt", "SIGUSR2": "poweroff", "SIGTERM": "reboot",
+            },
+            "front_button": {
+                "gpio": 5, "active": "high", "request": "SIGUSR2 to PID 1",
+                "linux_key_code": power_button_code,
+                "backends": ["evdev KEY_POWER", "GPIO sysfs polling"],
+            },
+            "hardware_poweroff": {
+                "compatible": poweroff_compatible, "gpio": 8,
+                "active": "high", "timeout_ms": poweroff_timeout_ms,
+            },
+            "rear_reset_button_touched": False,
+            "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
+        },
     }
     (args.out / "manifest.json").write_text(
         json.dumps(manifest_data, indent=2, sort_keys=True) + "\n"
@@ -336,6 +448,8 @@ def main():
     manifest = "\n".join([
         "RAM/TFTP read-only NSLU2 USB inspection probe; never flash these files.",
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
+        "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
+        "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
@@ -353,3 +467,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
