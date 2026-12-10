@@ -62,7 +62,8 @@ jobs:
           file out/usb-inspection-rootfs/busybox | tee out/usb-inspection-rootfs/busybox-file.txt
           grep -Fq 'MSB' out/usb-inspection-rootfs/busybox-file.txt
           grep -Fq 'statically linked' out/usb-inspection-rootfs/busybox-file.txt
-          qemu-armeb-static out/usb-inspection-rootfs/busybox --list \
+          qemu-armeb-static -cpu help | grep -Fq pxa270
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox --list \
             > out/usb-inspection-rootfs/applets.txt
           for applet in \
             sh cat ls dmesg mount umount sync grep test blkid blockdev df \
@@ -87,29 +88,29 @@ jobs:
           for forbidden in mkfs fsck fdisk chroot pivot_root switch_root mknod; do
             ! grep -Fxq "$forbidden" out/usb-inspection-rootfs/applets.txt
           done
-          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+          test "$(qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox \
             printf '%s' nslu2-diagnostics)" = nslu2-diagnostics
-          qemu-armeb-static out/usb-inspection-rootfs/busybox \
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox \
             stat -c '%s' out/usb-inspection-rootfs/busybox \
             | grep -Eq '^[0-9]+$'
-          qemu-armeb-static out/usb-inspection-rootfs/busybox \
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox \
             readlink -f out/usb-inspection-rootfs/busybox \
             | grep -Fq '/out/usb-inspection-rootfs/busybox'
           printf nslu2-diagnostics \
-            | qemu-armeb-static out/usb-inspection-rootfs/busybox sha256sum \
+            | qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox sha256sum \
             | grep -Eq '^[0-9a-f]{64}[[:space:]]+-'
           printf nslu2-diagnostics \
-            | qemu-armeb-static out/usb-inspection-rootfs/busybox cksum \
+            | qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox cksum \
             | grep -Eq '^[0-9]+[[:space:]]+17$'
-          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+          test "$(qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox \
             hexdump -n 6 -v -e '6/1 "%02x"' \
             out/usb-inspection-rootfs/busybox)" = 7f454c460102
-          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+          test "$(qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox \
             hexdump -s 18 -n 2 -v -e '2/1 "%02x"' \
             out/usb-inspection-rootfs/busybox)" = 0028
-          qemu-armeb-static out/usb-inspection-rootfs/busybox date +%s \
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox date +%s \
             | grep -Eq '^[0-9]+$'
-          qemu-armeb-static out/usb-inspection-rootfs/busybox sh -c 'ulimit -n' \
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox sh -c 'ulimit -n' \
             | grep -Eq '^[0-9]+$'
 
       - name: Exercise ext4 identity detection under QEMU
@@ -119,7 +120,7 @@ jobs:
             -L NSLU2ROOT \
             -U 832aa223-f21c-49bc-aa9a-d960e51333be \
             out/usb-inspection-rootfs/test-root.ext4
-          qemu-armeb-static out/usb-inspection-rootfs/busybox blkid \
+          qemu-armeb-static -cpu pxa270 out/usb-inspection-rootfs/busybox blkid \
             out/usb-inspection-rootfs/test-root.ext4 \
             | tee out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'LABEL="NSLU2ROOT"' out/usb-inspection-rootfs/blkid-ext4.txt
@@ -153,7 +154,7 @@ jobs:
           grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
           grep -Fq 'statically linked' \
             out/usb-inspection-rootfs/nslu2-buttond-file.txt
-          qemu-armeb-static "$testroot/sbin/nslu2-buttond" --self-test \
+          qemu-armeb-static -cpu pxa270 "$testroot/sbin/nslu2-buttond" --self-test \
             | tee out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
           grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' \
             out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
@@ -407,7 +408,7 @@ jobs:
           file nslu2-buttond | tee nslu2-buttond-file.txt
           grep -Fq 'MSB' nslu2-buttond-file.txt
           grep -Fq 'statically linked' nslu2-buttond-file.txt
-          qemu-armeb-static nslu2-buttond --self-test \
+          qemu-armeb-static -cpu pxa270 nslu2-buttond --self-test \
             | tee nslu2-buttond-self-test.txt
           grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' nslu2-buttond-self-test.txt
           python3 - <<'PY'
