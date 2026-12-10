@@ -7,7 +7,7 @@ import sys
 
 
 RAM_SECTIONS = (
-    "ram.free", "ram.uptime", "ram.processes", "ram.ip-address",
+    "ram.service-readiness", "ram.free", "ram.uptime", "ram.processes", "ram.ip-address",
     "ram.ip-route", "ram.ip-neigh", "ram.listeners", "ram.platform-power",
     "ram.button", "ram.pci", "ram.usb", "ram.leds", "ram.rtc",
     "ram.mtd-metadata", "ram.nvmem-metadata",
@@ -18,6 +18,7 @@ RAM_HARDWARE_LITERALS = (
     "loopback-ipv4", "pci-usb-controllers", "usb-root-hubs count=3",
     "leds-gpio", "led-status-trigger", "mtd-sysconf-nvmem", "mtd-layout",
     "nvmem-layout", "rtc-i2c-client", "rtc-x1205",
+    "service-abi", "NSLU2_SERVICE_PLATFORM",
     "check_mtd_layout_entry 0 'RedBoot' 262144",
     "check_mtd_layout_entry 1 'SysConf' 131072",
     "check_mtd_layout_entry 2 'Loader' 131072",

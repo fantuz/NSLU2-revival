@@ -90,6 +90,18 @@ case "$model" in
   *) fail_check "device-tree-model observed=${model:-missing}" ;;
 esac
 
+service_machine="$(uname -m 2>/dev/null)" || service_machine=
+service_elf_ident="$(
+  hexdump -n 6 -v -e '6/1 "%02x"' /bin/busybox 2>/dev/null
+)" || service_elf_ident=
+if [ "$service_machine" = armv5teb ] &&
+   [ "$service_elf_ident" = 7f454c460102 ]; then
+  pass_check 'service-abi machine=armv5teb elf_class=32 elf_data=msb'
+  echo 'NSLU2_SERVICE_PLATFORM: os=linux machine=armv5teb elf=32 endian=big'
+else
+  fail_check "service-abi machine=${service_machine:-missing} elf_ident=${service_elf_ident:-missing} expected=armv5teb:7f454c460102"
+fi
+
 if [ -s /lib/firmware/NPE-B ]; then
   firmware_size="$(stat -c '%s' /lib/firmware/NPE-B 2>/dev/null)" || firmware_size=unknown
   pass_check "npe-firmware bytes=$firmware_size"
@@ -213,9 +225,50 @@ if [ "$memory_valid" = 1 ]; then
   if [ "$mem_total" -lt 20000 ]; then
     warn_check "memory-total-low total_kib=$mem_total threshold_kib=20000"
   fi
+
+  service_reserve_kib=8192
+  service_candidate_kib=$((mem_available - service_reserve_kib))
+  [ "$service_candidate_kib" -ge 0 ] || service_candidate_kib=0
+  info "service-memory available_kib=$mem_available reserve_kib=$service_reserve_kib candidate_kib=$service_candidate_kib"
+  if [ "$mem_available" -lt 12288 ]; then
+    warn_check "service-memory-headroom state=insufficient available_kib=$mem_available threshold_kib=12288"
+  elif [ "$mem_available" -lt 16384 ]; then
+    warn_check "service-memory-headroom state=constrained available_kib=$mem_available threshold_kib=16384"
+  else
+    info "service-memory-headroom state=ready available_kib=$mem_available threshold_kib=16384"
+  fi
 else
   fail_check "memory-accounting total_kib=${mem_total:-missing} available_kib=${mem_available:-missing}"
 fi
+
+epoch="$(date +%s 2>/dev/null)" || epoch=
+case "$epoch" in
+  ''|*[!0-9]*) warn_check "service-tls-clock epoch=${epoch:-missing}" ;;
+  *)
+    if [ "$epoch" -ge 1704067200 ]; then
+      info "service-tls-clock state=ready epoch=$epoch"
+    else
+      warn_check "service-tls-clock state=too-old epoch=$epoch minimum=1704067200"
+    fi
+    ;;
+esac
+
+entropy_available="$(cat /proc/sys/kernel/random/entropy_avail 2>/dev/null)" || entropy_available=unavailable
+random_state=missing
+[ -c /dev/random ] && [ -c /dev/urandom ] && random_state=ready
+hwrng_state=absent
+[ -c /dev/hwrng ] && hwrng_state=present
+if [ "$random_state" = ready ]; then
+  info "service-entropy random_nodes=ready entropy_avail=$entropy_available hwrng=$hwrng_state"
+else
+  warn_check "service-entropy random_nodes=$random_state entropy_avail=$entropy_available hwrng=$hwrng_state"
+fi
+
+fd_limit="$(ulimit -n 2>/dev/null)" || fd_limit=unavailable
+pid_limit="$(cat /proc/sys/kernel/pid_max 2>/dev/null)" || pid_limit=unavailable
+thread_limit="$(cat /proc/sys/kernel/threads-max 2>/dev/null)" || thread_limit=unavailable
+swap_total="$(grep '^SwapTotal:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || swap_total=unavailable
+info "service-limits open_files=$fd_limit pid_max=$pid_limit threads_max=$thread_limit swap_total_kib=$swap_total"
 
 if ip route 2>/dev/null | grep -q '^default '; then
   info 'default-route=present'
@@ -223,11 +276,24 @@ else
   warn_check 'default-route=absent static-fallback-may-be-intentional'
 fi
 
+dhcp_dns="$(head -n 1 /tmp/nslu2-dhcp-dns 2>/dev/null)" || dhcp_dns=
+if [ -n "$dhcp_dns" ]; then
+  info "service-dhcp-dns servers=$dhcp_dns"
+else
+  warn_check 'service-dhcp-dns servers=missing'
+fi
+
 eth0_driver="$(readlink /sys/class/net/eth0/device/driver 2>/dev/null)" || eth0_driver=
 case "$eth0_driver" in
   */ixp4xx_eth) pass_check 'eth0-driver value=ixp4xx_eth' ;;
   *) fail_check "eth0-driver observed=${eth0_driver:-missing}" ;;
 esac
+
+rx_errors="$(cat /sys/class/net/eth0/statistics/rx_errors 2>/dev/null)" || rx_errors=unavailable
+tx_errors="$(cat /sys/class/net/eth0/statistics/tx_errors 2>/dev/null)" || tx_errors=unavailable
+rx_dropped="$(cat /sys/class/net/eth0/statistics/rx_dropped 2>/dev/null)" || rx_dropped=unavailable
+tx_dropped="$(cat /sys/class/net/eth0/statistics/tx_dropped 2>/dev/null)" || tx_dropped=unavailable
+info "service-network-counters rx_errors=$rx_errors tx_errors=$tx_errors rx_dropped=$rx_dropped tx_dropped=$tx_dropped"
 
 loopback_type="$(cat /sys/class/net/lo/type 2>/dev/null)" || loopback_type=
 if [ "$loopback_type" = 772 ]; then
@@ -379,6 +445,12 @@ info "hostname=$(hostname 2>/dev/null)"
 info "kernel=$(uname -a 2>/dev/null)"
 info "cmdline=$(cat /proc/cmdline 2>/dev/null)"
 info "date=$(date 2>/dev/null)"
+echo 'NSLU2_TEST_SECTION: ram.service-readiness'
+grep -E '^(MemAvailable|Cached|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|SwapTotal|SwapFree):' /proc/meminfo 2>/dev/null || :
+info "service-platform machine=${service_machine:-missing} elf_ident=${service_elf_ident:-missing}"
+info "service-clock epoch=${epoch:-missing}"
+info "service-entropy entropy_avail=$entropy_available random_nodes=$random_state hwrng=$hwrng_state"
+info "service-dns servers=${dhcp_dns:-missing}"
 echo 'NSLU2_TEST_SECTION: ram.free'
 free
 echo 'NSLU2_TEST_SECTION: ram.uptime'
