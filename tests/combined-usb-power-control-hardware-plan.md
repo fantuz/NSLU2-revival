@@ -15,9 +15,9 @@ Never reuse sizes or checksums from an older build.
 
 | Field | Accepted value |
 | --- | --- |
-| GitHub Actions `RUN_ID` | `48452700336` |
-| Artifact ID and ZIP SHA-256 | `16357446898`; `8fa2c09aa397c834e535199783edf522e33f4ba4fd1119647c61e080bedb121d` |
-| Source commit | `02527aafd5fd60a3c301ec918e71980a1490357f` |
+| GitHub Actions `RUN_ID` | `48453376418` |
+| Artifact ID and ZIP SHA-256 | `16357746915`; `e35bf405d166a2bd858fd73458364d1dcb04efdbf2e898f1af2c6da1cd63d17b` |
+| Source commit | `ae111c98ffa9b02c6cac15151e458e0a2d13ba79` |
 | Initramfs SHA-256 / POSIX checksum / byte count / hex length | `6ac54b46fcd23fb2fd02c56207d81e65924d116402c57c8c340ec16817693bff`; `2674645412 623460`; `623460`; `0x00098364` |
 | Kernel SHA-256 / POSIX checksum / byte count / hex length | `5cca0b679ab12eaa100a89bb33a4f711ebb98980f2ebd4f0782b1135b80cb595`; `2210884333 3141223`; `3141223`; `0x002fee67` |
 
