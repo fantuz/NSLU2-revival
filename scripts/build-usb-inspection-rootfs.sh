@@ -59,7 +59,7 @@ export KCONFIG_NOTIMESTAMP=1
   make ARCH=arm CROSS_COMPILE="$prefix" allnoconfig
   for option in \
     BUSYBOX SHOW_USAGE FEATURE_VERBOSE_USAGE STATIC LFS FEATURE_DEVPTS \
-    ASH SH_IS_ASH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID \
+    ASH SH_IS_ASH FEATURE_SH_MATH MOUNT BLOCKDEV CAT ECHO UNAME SLEEP LS DMESG SETSID \
     MKDIR KILL TIMEOUT IFCONFIG FEATURE_IFCONFIG_STATUS FEATURE_IFCONFIG_HW \
     ROUTE UDHCPC TELNETD FEATURE_TELNETD_STANDALONE DD HEXDUMP SED BLKID \
     FEATURE_BLKID_TYPE VOLUMEID FEATURE_VOLUMEID_EXT UMOUNT SYNC DF GREP \
@@ -80,6 +80,7 @@ export KCONFIG_NOTIMESTAMP=1
   grep -Fxq 'CONFIG_LFS=y' .config
   grep -Fxq 'CONFIG_ASH=y' .config
   grep -Fxq 'CONFIG_SH_IS_ASH=y' .config
+  grep -Fxq 'CONFIG_FEATURE_SH_MATH=y' .config
   grep -Fxq 'CONFIG_MOUNT=y' .config
   grep -Fxq 'CONFIG_CAT=y' .config
   grep -Fxq 'CONFIG_ECHO=y' .config
@@ -838,6 +839,8 @@ test "$(wc -l < "$stage/etc/nslu2-expected-rootfs.sha256")" -eq 24
 sh -n "$stage/sbin/nslu2-test-ram"
 sh -n "$stage/sbin/nslu2-test"
 sh -n "$stage/sbin/nslu2-shutdown"
+NSLU2_TEST_MTD_FLAGS_SELFTEST=1 sh "$stage/sbin/nslu2-test-ram" \
+  | grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK'
 python3 "$repo_root/scripts/validate-diagnostic-suite.py" \
   "$stage/sbin/nslu2-test-ram" "$stage/sbin/nslu2-test"
 python3 "$repo_root/scripts/validate-inspection-helper.py" \
@@ -855,6 +858,9 @@ for marker in \
   'NSLU2_TEST_BEGIN: suite=ram' \
   'NSLU2_TEST_PASS: ram.' \
   'NSLU2_TEST_FAIL: ram.' \
+  'NSLU2_TEST_WARN: ram.' \
+  'NSLU2_TEST_INFO: ram.' \
+  'NSLU2_MTD_POLICY:' \
   'NSLU2_TEST_RESULT: suite=ram' \
   'NSLU2_TEST_COMPLETE: suite=ram' \
   'NSLU2_TEST_FAILED: suite=ram'; do

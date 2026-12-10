@@ -9,6 +9,7 @@ on:
       - scripts/nslu2-buttond.c
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
+      - scripts/validate-diagnostic-suite.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -20,6 +21,7 @@ on:
       - scripts/nslu2-buttond.c
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
+      - scripts/validate-diagnostic-suite.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -78,7 +80,7 @@ jobs:
             grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
           done
           for option in \
-            HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
+            FEATURE_SH_MATH HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
             IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE \
             FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT HOSTNAME \
             STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \
@@ -153,6 +155,17 @@ jobs:
           sh -n "$testroot/sbin/nslu2-shutdown"
           sh -n "$testroot/sbin/nslu2-test-ram"
           sh -n "$testroot/sbin/nslu2-test"
+          NSLU2_TEST_MTD_FLAGS_SELFTEST=1 \
+            sh "$testroot/sbin/nslu2-test-ram" \
+            | tee out/usb-inspection-rootfs/mtd-flags-dash-self-test.txt
+          grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK' \
+            out/usb-inspection-rootfs/mtd-flags-dash-self-test.txt
+          NSLU2_TEST_MTD_FLAGS_SELFTEST=1 \
+            out/usb-inspection-rootfs/busybox-native-pty-test \
+            sh "$testroot/sbin/nslu2-test-ram" \
+            | tee out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
+          grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK' \
+            out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
           file "$testroot/sbin/nslu2-buttond" \
             | tee out/usb-inspection-rootfs/nslu2-buttond-file.txt
           grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
@@ -579,7 +592,7 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 4,
+              'version': 5,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',
@@ -594,7 +607,7 @@ jobs:
                   'network-and-listener', 'memory-and-crng',
                   'service-platform-and-headroom', 'pci-usb',
                   'gpio-button-and-poweroff', 'leds', 'mtd-nvmem-metadata',
-                  'rtc-metadata',
+                  'mtd-write-policy', 'rtc-metadata',
               ],
               'disk_coverage': [
                   'exact-media-and-partition-map', 'block-read-only',

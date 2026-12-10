@@ -177,7 +177,10 @@ def validate_entries(entries):
         b"telnet-listener-socket", b"eth0-driver", b"loopback-device",
         b"loopback-ipv4", b"pci-usb-controllers", b"usb-root-hubs count=3",
         b"leds-gpio", b"led-status-trigger", b"mtd-sysconf-nvmem",
-        b"mtd-layout", b"nvmem-layout", b"rtc-i2c-client", b"rtc-x1205",
+        b"mtd-layout", b"mtd-flags-readable", b"mtd-redboot-fis-policy",
+        b"mtd-sysconf-policy", b"NSLU2_MTD_POLICY",
+        b"NSLU2_MTD_FLAGS_SELFTEST_OK", b"nvmem-layout",
+        b"rtc-i2c-client", b"rtc-x1205",
         b"check_mtd_layout_entry 0 'RedBoot' 262144",
         b"check_mtd_layout_entry 1 'SysConf' 131072",
         b"check_mtd_layout_entry 2 'Loader' 131072",
@@ -192,7 +195,7 @@ def validate_entries(entries):
         b"ram.free", b"ram.uptime", b"ram.processes", b"ram.ip-address",
         b"ram.ip-route", b"ram.ip-neigh", b"ram.listeners",
         b"ram.platform-power", b"ram.button", b"ram.pci", b"ram.usb",
-        b"ram.leds", b"ram.rtc", b"ram.mtd-metadata",
+        b"ram.leds", b"ram.rtc", b"ram.mtd-metadata", b"ram.mtd-policy",
         b"ram.nvmem-metadata",
     )
     section_offsets = []
@@ -695,7 +698,7 @@ def main():
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
         "diagnostics": {
-            "version": 4,
+            "version": 5,
             "auto_run": "/sbin/nslu2-test-ram",
             "automatic_suites": ["ram"],
             "manual_dispatcher": "/sbin/nslu2-test",
@@ -710,7 +713,7 @@ def main():
                 "network-and-listener", "memory-and-crng",
                 "service-platform-and-headroom", "pci-usb",
                 "gpio-button-and-poweroff", "leds", "mtd-nvmem-metadata",
-                "rtc-metadata",
+                "mtd-write-policy", "rtc-metadata",
             ],
             "disk_coverage": [
                 "exact-media-and-partition-map", "block-read-only",
@@ -733,7 +736,7 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
-        "Diagnostics v4: the v3 RAM suite is preserved; disk/all add a 24-file hash-pinned OpenWrt init/service chain, loader, kernel/package ABI, and pristine-first-boot handoff preflight.",
+        "Diagnostics v5: the RAM suite adds passive running-kernel MTD flag evidence; the schema-4 disk/all handoff contract remains unchanged.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",

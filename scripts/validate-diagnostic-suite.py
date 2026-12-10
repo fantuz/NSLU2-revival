@@ -10,13 +10,15 @@ RAM_SECTIONS = (
     "ram.service-readiness", "ram.free", "ram.uptime", "ram.processes", "ram.ip-address",
     "ram.ip-route", "ram.ip-neigh", "ram.listeners", "ram.platform-power",
     "ram.button", "ram.pci", "ram.usb", "ram.leds", "ram.rtc",
-    "ram.mtd-metadata", "ram.nvmem-metadata",
+    "ram.mtd-metadata", "ram.mtd-policy", "ram.nvmem-metadata",
 )
 RAM_HARDWARE_LITERALS = (
     "gpio-controller", "gpio-poweroff-driver", "button-backend",
     "telnet-listener-socket", "eth0-driver", "loopback-device",
     "loopback-ipv4", "pci-usb-controllers", "usb-root-hubs count=3",
     "leds-gpio", "led-status-trigger", "mtd-sysconf-nvmem", "mtd-layout",
+    "mtd-flags-readable", "mtd-redboot-fis-policy", "mtd-sysconf-policy",
+    "NSLU2_MTD_POLICY", "NSLU2_MTD_FLAGS_SELFTEST_OK",
     "nvmem-layout", "rtc-i2c-client", "rtc-x1205",
     "service-abi", "NSLU2_SERVICE_PLATFORM",
     "check_mtd_layout_entry 0 'RedBoot' 262144",
@@ -56,6 +58,22 @@ def validate_ram(ram):
     for literal in RAM_HARDWARE_LITERALS:
         if literal not in ram:
             fail(f"RAM hardware assertion missing: {literal}")
+    for literal in (
+        "NSLU2_TEST_BEGIN: suite=ram version=2",
+        "mtd_writeable_state 0xc00",
+        "mtd_writeable_state 0x800",
+        "mtd_policy_promotion_state yes no no no",
+        "mtd_policy_promotion_state no no no no",
+        "mtd_flags_value & 1024",
+        "mtd_flags_base=\"/sys/class/mtd/mtd$mtd_flags_index\"",
+        "\"$mtd_flags_base/flags\"",
+        "persistent-image-promotion=blocked",
+        "layout_valid=$mtd_policy_layout_valid",
+        "scope=running-kernel",
+        "future-usb-root-qualified=no",
+    ):
+        if literal not in ram:
+            fail(f"RAM MTD-policy assertion missing: {literal}")
 
     offsets = []
     for section in RAM_SECTIONS:

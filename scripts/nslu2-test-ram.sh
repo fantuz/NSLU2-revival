@@ -26,6 +26,60 @@ info() {
   echo "NSLU2_TEST_INFO: ram.$*"
 }
 
+mtd_writeable_state() {
+  mtd_flags_input="$1"
+  case "$mtd_flags_input" in
+    0x*|0X*)
+      mtd_flags_digits="${mtd_flags_input#??}"
+      case "$mtd_flags_digits" in
+        ''|*[!0-9a-fA-F]*) echo invalid; return 1 ;;
+      esac
+      mtd_flags_input="0x$mtd_flags_digits"
+      ;;
+    ''|*[!0-9]*) echo invalid; return 1 ;;
+  esac
+  mtd_flags_value=$((mtd_flags_input + 0))
+  if [ $((mtd_flags_value & 1024)) -ne 0 ]; then
+    echo yes
+  else
+    echo no
+  fi
+}
+
+mtd_policy_promotion_state() {
+  mtd_policy_layout_ok="$1"
+  mtd_policy_redboot="$2"
+  mtd_policy_sysconf="$3"
+  mtd_policy_fis="$4"
+  if [ "$mtd_policy_layout_ok" = yes ] &&
+     [ "$mtd_policy_redboot" = no ] &&
+     [ "$mtd_policy_sysconf" = no ] &&
+     [ "$mtd_policy_fis" = no ]; then
+    echo eligible-for-hardware-gate
+  else
+    echo blocked
+  fi
+}
+
+mtd_flags_selftest() {
+  [ "$(mtd_writeable_state 0xc00)" = yes ]
+  [ "$(mtd_writeable_state 0X400)" = yes ]
+  [ "$(mtd_writeable_state 0x800)" = no ]
+  [ "$(mtd_writeable_state 2048)" = no ]
+  if mtd_writeable_state invalid >/dev/null 2>&1; then
+    return 1
+  fi
+  [ "$(mtd_policy_promotion_state yes no no no)" = eligible-for-hardware-gate ]
+  [ "$(mtd_policy_promotion_state no no no no)" = blocked ]
+  [ "$(mtd_policy_promotion_state yes no yes no)" = blocked ]
+  echo 'NSLU2_MTD_FLAGS_SELFTEST_OK'
+}
+
+if [ "${NSLU2_TEST_MTD_FLAGS_SELFTEST:-0}" = 1 ]; then
+  mtd_flags_selftest
+  exit $?
+fi
+
 check_mtd_layout_entry() {
   mtd_index="$1"
   expected_mtd_name="$2"
@@ -46,11 +100,34 @@ check_mtd_layout_entry() {
   info "mtd-layout index=$mtd_index name=${observed_mtd_name:-missing} bytes=${observed_mtd_size:-missing} type=${observed_mtd_type:-missing} erasesize=${observed_mtd_erasesize:-missing}"
 }
 
+check_mtd_flags_entry() {
+  mtd_flags_index="$1"
+  expected_mtd_flags_name="$2"
+  mtd_flags_key="$3"
+  mtd_flags_base="/sys/class/mtd/mtd$mtd_flags_index"
+  observed_mtd_flags_name="$(cat "$mtd_flags_base/name" 2>/dev/null)" || observed_mtd_flags_name=
+  observed_mtd_flags="$(cat "$mtd_flags_base/flags" 2>/dev/null)" || observed_mtd_flags=
+  observed_mtd_writeable="$(mtd_writeable_state "$observed_mtd_flags")" || observed_mtd_writeable=invalid
+  if [ "$observed_mtd_writeable" != invalid ]; then
+    mtd_flags_entries=$((mtd_flags_entries + 1))
+  fi
+  if [ "$observed_mtd_flags_name" != "$expected_mtd_flags_name" ] ||
+     [ "$observed_mtd_writeable" = invalid ]; then
+    mtd_flags_errors=$((mtd_flags_errors + 1))
+  fi
+  info "mtd-policy index=$mtd_flags_index name=${observed_mtd_flags_name:-missing} flags=${observed_mtd_flags:-missing} writeable=$observed_mtd_writeable"
+  case "$mtd_flags_key" in
+    redboot) redboot_writeable="$observed_mtd_writeable" ;;
+    sysconf) sysconf_writeable="$observed_mtd_writeable" ;;
+    fis) fis_writeable="$observed_mtd_writeable" ;;
+  esac
+}
+
 boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" || boot_id=
 case "$boot_id" in
   '') boot_id=unavailable ;;
 esac
-echo "NSLU2_TEST_BEGIN: suite=ram version=1 boot_id=$boot_id"
+echo "NSLU2_TEST_BEGIN: suite=ram version=2 boot_id=$boot_id"
 
 if grep -Eq '^[^ ]+ /proc proc ' /proc/mounts 2>/dev/null; then
   pass_check 'proc-mounted'
@@ -415,6 +492,42 @@ else
   warn_check "mtd-layout expected_entries=6 observed_entries=$mtd_count mismatches=$mtd_layout_mismatches historical-fis-layout-may-differ"
 fi
 
+mtd_flags_entries=0
+mtd_flags_errors=0
+redboot_writeable=unknown
+sysconf_writeable=unknown
+fis_writeable=unknown
+check_mtd_flags_entry 0 'RedBoot' redboot
+check_mtd_flags_entry 1 'SysConf' sysconf
+check_mtd_flags_entry 2 'Loader' other
+check_mtd_flags_entry 3 'Kernel' other
+check_mtd_flags_entry 4 'Ramdisk' other
+check_mtd_flags_entry 5 'FIS directory' fis
+if [ "$mtd_flags_entries" = 6 ] && [ "$mtd_flags_errors" = 0 ]; then
+  pass_check 'mtd-flags-readable entries=6 mask=0x400'
+else
+  fail_check "mtd-flags-readable expected_entries=6 observed_entries=$mtd_flags_entries errors=$mtd_flags_errors mask=0x400"
+fi
+mtd_policy_layout_valid=no
+if [ "$mtd_count" = 6 ] && [ "$mtd_layout_mismatches" = 0 ] &&
+   [ "$mtd_flags_entries" = 6 ] && [ "$mtd_flags_errors" = 0 ]; then
+  mtd_policy_layout_valid=yes
+fi
+if [ "$mtd_policy_layout_valid" = yes ] &&
+   [ "$redboot_writeable" = no ] && [ "$fis_writeable" = no ]; then
+  pass_check 'mtd-redboot-fis-policy redboot=readonly fis_directory=readonly'
+else
+  warn_check "mtd-redboot-fis-policy layout_valid=$mtd_policy_layout_valid redboot_writeable=$redboot_writeable fis_directory_writeable=$fis_writeable scope=running-kernel future-usb-root-qualified=no"
+fi
+if [ "$mtd_policy_layout_valid" = yes ] && [ "$sysconf_writeable" = no ]; then
+  pass_check 'mtd-sysconf-policy writeable=no persistent-image-promotion=eligible-for-hardware-gate'
+else
+  warn_check "mtd-sysconf-policy layout_valid=$mtd_policy_layout_valid writeable=$sysconf_writeable persistent-image-promotion=blocked"
+fi
+mtd_promotion="$(mtd_policy_promotion_state "$mtd_policy_layout_valid" \
+  "$redboot_writeable" "$sysconf_writeable" "$fis_writeable")"
+echo "NSLU2_MTD_POLICY: scope=running-kernel kernel=$(uname -r 2>/dev/null) layout_valid=$mtd_policy_layout_valid redboot_writeable=$redboot_writeable sysconf_writeable=$sysconf_writeable fis_directory_writeable=$fis_writeable persistent_image_promotion=$mtd_promotion"
+
 nvmem_mismatches=0
 for mtd_index in 0 1 2 3 4 5; do
   mtd_size="$(cat "/sys/class/mtd/mtd$mtd_index/size" 2>/dev/null)" || mtd_size=
@@ -492,6 +605,15 @@ for mtd_path in /sys/class/mtd/mtd[0-9]*; do
   mtd_name="$(cat "$mtd_path/name" 2>/dev/null)" || mtd_name=unknown
   mtd_size="$(cat "$mtd_path/size" 2>/dev/null)" || mtd_size=unknown
   info "mtd-metadata path=$mtd_path name=$mtd_name bytes=$mtd_size"
+done
+echo 'NSLU2_TEST_SECTION: ram.mtd-policy'
+for mtd_path in /sys/class/mtd/mtd[0-9]*; do
+  [ -e "$mtd_path" ] || continue
+  case "$mtd_path" in *ro) continue ;; esac
+  mtd_name="$(cat "$mtd_path/name" 2>/dev/null)" || mtd_name=unknown
+  mtd_flags="$(cat "$mtd_path/flags" 2>/dev/null)" || mtd_flags=unknown
+  mtd_writeable="$(mtd_writeable_state "$mtd_flags")" || mtd_writeable=invalid
+  info "mtd-policy-evidence path=$mtd_path name=$mtd_name flags=$mtd_flags writeable=$mtd_writeable"
 done
 echo 'NSLU2_TEST_SECTION: ram.nvmem-metadata'
 for nvmem_path in /sys/bus/nvmem/devices/*; do
