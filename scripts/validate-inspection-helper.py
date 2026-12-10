@@ -9,6 +9,7 @@ import sys
 SAFE_DD = "if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then"
 SAFE_MOUNT = "mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb"
 EXPECTED_HASH_PATHS = (
+    "bin/busybox",
     "lib/firmware/NPE-B",
     "bin/config_generate",
     "etc/board.d/02_network",
@@ -25,6 +26,7 @@ MARKER_CHAIN = (
     "NSLU2_USB_NO_ORPHAN_WRITE_OK",
     "NSLU2_USB_KERNEL_ERRORS_OK",
     "NSLU2_USB_FILES_OK",
+    "NSLU2_USB_ABI_OK",
     "NSLU2_USB_NETWORK_CONFIG_OK",
     "NSLU2_USB_HASHES_OK",
     "NSLU2_USB_SPACE_OK",
@@ -39,8 +41,11 @@ def fail(message):
 
 def validate_manifest(path):
     lines = path.read_text(encoding="ascii").splitlines()
-    if len(lines) != 4:
-        fail(f"hash manifest has {len(lines)} lines instead of four")
+    if len(lines) != len(EXPECTED_HASH_PATHS):
+        fail(
+            f"hash manifest has {len(lines)} lines instead of "
+            f"{len(EXPECTED_HASH_PATHS)}"
+        )
     observed_paths = []
     for line in lines:
         match = re.fullmatch(r"[0-9a-f]{64}  ([^/][^\r\n]*)", line)
@@ -128,6 +133,12 @@ def validate_helper(path):
         "ucidef_set_interface_lan \"eth0\" \"dhcp\"",
         "sha256sum -c /etc/nslu2-expected-rootfs.sha256",
         "available_kib",
+        "7f454c460102",
+        "NSLU2_USB_SERVICE_PREREQS",
+        "Out of memory",
+        "page allocation failure",
+        "uptime_start=",
+        "stage=after-unmount",
     )
     for literal in required:
         if literal not in helper:
@@ -146,3 +157,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
