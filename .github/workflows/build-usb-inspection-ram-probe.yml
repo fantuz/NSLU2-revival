@@ -7,6 +7,8 @@ on:
       - scripts/build-usb-inspection-rootfs.sh
       - scripts/make-usb-inspection-ram-probe.py
       - scripts/nslu2-buttond.c
+      - scripts/nslu2-test-ram.sh
+      - scripts/nslu2-test.sh
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -16,6 +18,8 @@ on:
       - scripts/build-usb-inspection-rootfs.sh
       - scripts/make-usb-inspection-ram-probe.py
       - scripts/nslu2-buttond.c
+      - scripts/nslu2-test-ram.sh
+      - scripts/nslu2-test.sh
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -63,10 +67,18 @@ jobs:
           for applet in \
             sh cat ls dmesg mount umount sync grep test blkid blockdev df \
             ifconfig route udhcpc telnetd mkdir kill dd hexdump sed \
-            halt poweroff reboot; do
+            halt poweroff reboot printf ps free uptime date pidof ip ping \
+            netstat hostname stat readlink sha256sum cksum head tail wc cut tr \
+            mountpoint lsusb; do
             grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
           done
-          for option in HALT POWEROFF REBOOT; do
+          for option in \
+            HALT POWEROFF REBOOT PRINTF PS FREE UPTIME DATE PIDOF \
+            IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE \
+            FEATURE_IP_NEIGH PING FEATURE_FANCY_PING NETSTAT HOSTNAME \
+            STAT FEATURE_STAT_FORMAT READLINK FEATURE_READLINK_FOLLOW \
+            SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK CKSUM HEAD TAIL WC CUT TR \
+            MOUNTPOINT LSUSB; do
             grep -Fxq "CONFIG_${option}=y" \
               out/usb-inspection-rootfs/busybox.config
           done
@@ -75,6 +87,20 @@ jobs:
           for forbidden in mkfs fsck fdisk chroot pivot_root switch_root mknod; do
             ! grep -Fxq "$forbidden" out/usb-inspection-rootfs/applets.txt
           done
+          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+            printf '%s' nslu2-diagnostics)" = nslu2-diagnostics
+          qemu-armeb-static out/usb-inspection-rootfs/busybox \
+            stat -c '%s' out/usb-inspection-rootfs/busybox \
+            | grep -Eq '^[0-9]+$'
+          qemu-armeb-static out/usb-inspection-rootfs/busybox \
+            readlink -f out/usb-inspection-rootfs/busybox \
+            | grep -Fq '/out/usb-inspection-rootfs/busybox'
+          printf nslu2-diagnostics \
+            | qemu-armeb-static out/usb-inspection-rootfs/busybox sha256sum \
+            | grep -Eq '^[0-9a-f]{64}[[:space:]]+-'
+          printf nslu2-diagnostics \
+            | qemu-armeb-static out/usb-inspection-rootfs/busybox cksum \
+            | grep -Eq '^[0-9]+[[:space:]]+17$'
 
       - name: Exercise ext4 identity detection under QEMU
         run: |
@@ -107,7 +133,11 @@ jobs:
           test -d "$testroot/mnt/usb"
           test -x "$testroot/sbin/nslu2-shutdown"
           test -x "$testroot/sbin/nslu2-buttond"
+          test -x "$testroot/sbin/nslu2-test-ram"
+          test -x "$testroot/sbin/nslu2-test"
           sh -n "$testroot/sbin/nslu2-shutdown"
+          sh -n "$testroot/sbin/nslu2-test-ram"
+          sh -n "$testroot/sbin/nslu2-test"
           file "$testroot/sbin/nslu2-buttond" \
             | tee out/usb-inspection-rootfs/nslu2-buttond-file.txt
           grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
@@ -140,6 +170,10 @@ jobs:
           done
           grep -Fq '/sbin/nslu2-shutdown "$action"' "$testroot/sbin/init"
           grep -Fq '/sbin/nslu2-buttond &' "$testroot/sbin/init"
+          test "$(grep -Fc '/sbin/nslu2-test-ram' "$testroot/sbin/init")" -eq 1
+          ! grep -Fq '/sbin/nslu2-test disk' "$testroot/sbin/init"
+          ! grep -Fq '/sbin/nslu2-test all' "$testroot/sbin/init"
+          ! grep -Fq '/sbin/inspect-usb-readonly' "$testroot/sbin/init"
           python3 - "$testroot/sbin/init" "$testroot/sbin/nslu2-shutdown" <<'PY'
           from pathlib import Path
           import re
@@ -185,6 +219,53 @@ jobs:
           )
           for pattern in forbidden:
               assert not re.search(pattern, shutdown)
+          PY
+          python3 - \
+            "$testroot/sbin/init" \
+            "$testroot/sbin/nslu2-test-ram" \
+            "$testroot/sbin/nslu2-test" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          init, ram, dispatcher = (Path(path).read_text() for path in sys.argv[1:])
+          assert init.count('/sbin/nslu2-test-ram') == 1
+          for forbidden in (
+              '/sbin/nslu2-test disk',
+              '/sbin/nslu2-test all',
+              '/sbin/inspect-usb-readonly',
+          ):
+              assert forbidden not in init
+
+          for marker in (
+              'NSLU2_TEST_BEGIN: suite=ram',
+              'NSLU2_TEST_PASS: ram.',
+              'NSLU2_TEST_FAIL: ram.',
+              'NSLU2_TEST_RESULT: suite=ram',
+              'NSLU2_TEST_COMPLETE: suite=ram',
+              'NSLU2_TEST_FAILED: suite=ram',
+          ):
+              assert marker in ram
+          for forbidden in ('/dev/sd', '/dev/mtd', '--setrw',
+                            '/sbin/inspect-usb-readonly'):
+              assert forbidden not in ram
+          assert not re.search(
+              r'(?m)^\s*(?:mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|'
+              r'sfdisk|mkfs|fsck|flash_erase|nandwrite|chroot|pivot_root|'
+              r'switch_root|reboot|poweroff|halt)(?:\s|$)', ram)
+
+          assert dispatcher.count('/sbin/nslu2-test-ram') == 1
+          assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
+          assert dispatcher.count('blockdev --getro') == 2
+          assert 'disk --confirm-readonly' in dispatcher
+          assert 'all --confirm-readonly' in dispatcher
+          for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
+                            'umount ', 'mkfs', 'fsck', '/dev/mtd',
+                            'flash_erase', 'nandwrite'):
+              assert forbidden not in dispatcher
+          ram_call = dispatcher.index('/sbin/nslu2-test-ram')
+          disk_call = dispatcher.index('/sbin/inspect-usb-readonly')
+          assert ram_call < disk_call
           PY
           test -x "$testroot/sbin/inspect-usb-readonly"
           sh -n "$testroot/sbin/inspect-usb-readonly"
@@ -266,6 +347,8 @@ jobs:
           grep -Eq '^drwxr-xr-x.*[[:space:]]mnt/usb$' cpio-list.txt
           grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-shutdown$' cpio-list.txt
           grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-buttond$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test-ram$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-test$' cpio-list.txt
           cpio -i --to-stdout init \
             < nslu2-usb-inspection-initramfs.cpio > init.txt
           cpio -i --to-stdout sbin/inspect-usb-readonly \
@@ -274,11 +357,20 @@ jobs:
             < nslu2-usb-inspection-initramfs.cpio > nslu2-shutdown
           cpio -i --to-stdout sbin/nslu2-buttond \
             < nslu2-usb-inspection-initramfs.cpio > nslu2-buttond
+          cpio -i --to-stdout sbin/nslu2-test-ram \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-test-ram
+          cpio -i --to-stdout sbin/nslu2-test \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-test
           chmod 0755 nslu2-buttond
           sh -n init.txt
           sh -n inspect-usb-readonly
           sh -n nslu2-shutdown
+          sh -n nslu2-test-ram
+          sh -n nslu2-test
           ! grep -Fq '/sbin/inspect-usb-readonly' init.txt
+          test "$(grep -Fc '/sbin/nslu2-test-ram' init.txt)" -eq 1
+          ! grep -Fq '/sbin/nslu2-test disk' init.txt
+          ! grep -Fq '/sbin/nslu2-test all' init.txt
           for trap_line in \
             "trap 'shutdown_request halt' USR1" \
             "trap 'shutdown_request poweroff' USR2" \
@@ -293,6 +385,48 @@ jobs:
           qemu-armeb-static nslu2-buttond --self-test \
             | tee nslu2-buttond-self-test.txt
           grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' nslu2-buttond-self-test.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          init = Path('init.txt').read_text()
+          ram = Path('nslu2-test-ram').read_text()
+          dispatcher = Path('nslu2-test').read_text()
+          assert init.count('/sbin/nslu2-test-ram') == 1
+          for forbidden in (
+              '/sbin/nslu2-test disk',
+              '/sbin/nslu2-test all',
+              '/sbin/inspect-usb-readonly',
+          ):
+              assert forbidden not in init
+          for marker in (
+              'NSLU2_TEST_BEGIN: suite=ram',
+              'NSLU2_TEST_PASS: ram.',
+              'NSLU2_TEST_FAIL: ram.',
+              'NSLU2_TEST_RESULT: suite=ram',
+              'NSLU2_TEST_COMPLETE: suite=ram',
+              'NSLU2_TEST_FAILED: suite=ram',
+          ):
+              assert marker in ram
+          assert not re.search(
+              r'(?m)^\s*(?:mount|umount|blockdev|blkid|dd|mknod|mdev|fdisk|'
+              r'sfdisk|mkfs|fsck|flash_erase|nandwrite|chroot|pivot_root|'
+              r'switch_root|reboot|poweroff|halt)(?:\s|$)', ram)
+          for forbidden in ('/dev/sd', '/dev/mtd', '--setrw',
+                            '/sbin/inspect-usb-readonly'):
+              assert forbidden not in ram
+          assert dispatcher.count('/sbin/nslu2-test-ram') == 1
+          assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
+          assert dispatcher.count('blockdev --getro') == 2
+          assert 'disk --confirm-readonly' in dispatcher
+          assert 'all --confirm-readonly' in dispatcher
+          assert dispatcher.index('/sbin/nslu2-test-ram') < \
+              dispatcher.index('/sbin/inspect-usb-readonly')
+          for forbidden in ('--setrw', 'blockdev --setro', 'mount -t',
+                            'umount ', 'mkfs', 'fsck', '/dev/mtd',
+                            'flash_erase', 'nandwrite'):
+              assert forbidden not in dispatcher
+          PY
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -374,6 +508,14 @@ jobs:
           data = json.loads(Path('manifest.json').read_text())
           cpio_size = Path('nslu2-usb-inspection-initramfs.cpio').stat().st_size
           kernel_size = Path('nslu2-usb-inspection-kernel.bin').stat().st_size
+          baseline = 623460
+          budget = 786432
+          print(
+              f'CPIO diagnostic size: baseline={baseline} bytes '
+              f'current={cpio_size} delta={cpio_size - baseline:+d} '
+              f'budget={budget} remaining={budget - cpio_size}'
+          )
+          assert cpio_size <= budget
           assert cpio_size < 0x100000
           assert 0x01D00000 + cpio_size <= 0x01E00000
           assert 0x01D00000 + cpio_size < 0x01FF3000
@@ -398,6 +540,22 @@ jobs:
               'timeout_ms': 5000,
           }
           assert data['power_control']['rear_reset_button_touched'] is False
+          assert data['initramfs']['diagnostic_baseline_bytes'] == baseline
+          assert data['initramfs']['diagnostic_delta_bytes'] == cpio_size - baseline
+          assert data['initramfs']['diagnostic_budget_bytes'] == budget
+          assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
+              budget - cpio_size
+          assert data['diagnostics'] == {
+              'version': 1,
+              'auto_run': '/sbin/nslu2-test-ram',
+              'automatic_suites': ['ram'],
+              'manual_dispatcher': '/sbin/nslu2-test',
+              'manual_modes': ['ram', 'disk', 'all'],
+              'disk_confirmation': '--confirm-readonly',
+              'disk_delegate': '/sbin/inspect-usb-readonly',
+              'disk_auto_run': False,
+              'ram_log': '/tmp/nslu2-ram-tests.log',
+          }
           PY
 
       - name: Save the USB inspection build record and boot pair
@@ -409,5 +567,3 @@ jobs:
             out/usb-inspection-rootfs/
             out/usb-inspection-probe/
           if-no-files-found: error
-
-

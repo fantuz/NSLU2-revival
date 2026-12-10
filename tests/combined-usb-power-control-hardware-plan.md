@@ -15,11 +15,11 @@ Never reuse sizes or checksums from an older build.
 
 | Field | Accepted value |
 | --- | --- |
-| GitHub Actions `RUN_ID` | `48453376418` |
-| Artifact ID and ZIP SHA-256 | `16357746915`; `e35bf405d166a2bd858fd73458364d1dcb04efdbf2e898f1af2c6da1cd63d17b` |
-| Source commit | `ae111c98ffa9b02c6cac15151e458e0a2d13ba79` |
-| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `6ac54b46fcd23fb2fd02c56207d81e65924d116402c57c8c340ec16817693bff`; `2674645412 623460`; `623460`; `0x00098364` |
-| Kernel SHA-256 / POSIX checksum / byte count / hex length | `5cca0b679ab12eaa100a89bb33a4f711ebb98980f2ebd4f0782b1135b80cb595`; `2210884333 3141223`; `3141223`; `0x002fee67` |
+| GitHub Actions `RUN_ID` | `48455976327` |
+| Artifact ID and ZIP SHA-256 | `16357783924`; `6eac58c39276a5694bd7e47347297b8efc5e9cf45fde1412c0d2b8f185d5316e` |
+| Source commit | `782b4d4e785b52d776adf72382a1ed399dc4a406` |
+| Initramfs SHA-256 / POSIX checksum / byte count / hex length | `508de3521e87828c1f6b976f81deb2e79b950201fae0f64b046e8e545ed53801`; `3904251570 706500`; `706500`; `0x000ac7c4` |
+| Kernel SHA-256 / POSIX checksum / byte count / hex length | `48e9490ca731720a8dbe1282dd10a01a15744e50fa5025376507ec4f872afc5c`; `4151045073 3141223`; `3141223`; `0x002fee67` |
 
 The unpacked artifact must contain `manifest.json`, `manifest.txt`,
 `posix-cksum.txt`, `sha256.txt`,
@@ -62,7 +62,7 @@ Stop without `exec` on any mismatch. Otherwise run:
 exec 0x01000000
 ```
 
-## Gate A — boot, button listener, and network shell
+## Gate A — boot, batched RAM tests, button listener, and network shell
 
 Require these serial markers before pressing a button:
 
@@ -72,18 +72,34 @@ NSLU2_BUTTON_BACKEND: gpio-sysfs gpio=5
 NSLU2_BUTTON_ARMED
 NSLU2_NET_DHCP_OK: <leased-address>
 NSLU2_NET_LISTENING: <leased-address>:2323
+NSLU2_TEST_BEGIN: suite=ram version=1 boot_id=<uuid>
+NSLU2_TEST_RESULT: suite=ram status=PASS passed=<number> failed=0 warned=<number>
+NSLU2_TEST_COMPLETE: suite=ram
+NSLU2_TEST_BOOT_STATUS: ram=pass log=/tmp/nslu2-ram-tests.log
 ```
 
 `NSLU2_BUTTON_BACKEND: evdev` is also acceptable if a future kernel enables the
 GPIO-key input driver. `NSLU2_BUTTON_UNAVAILABLE` is a failure. Log in through
 port 2323 with the one-boot token printed on serial; never publish that token.
 
-## Gate B — guarded, block-read-only USB inspection
-
-From the authenticated network shell run only the packaged helper:
+The RAM suite is passive and automatic. It checks mounted pseudo-filesystems,
+device-tree identity, memory accounting, NPE firmware, factory MAC, Ethernet
+state and address, listener/button processes, CRNG readiness, USB root hubs,
+and records process, route, neighbour, socket, USB, RTC, and MTD metadata. A
+failure must not close Telnet. After login, collect the complete report with:
 
 ```sh
-/sbin/inspect-usb-readonly
+cat /tmp/nslu2-ram-tests.log
+```
+
+## Gate B — guarded, block-read-only USB inspection
+
+From the authenticated network shell run the manual disk suite. The explicit
+argument acknowledges that the suite will set the selected expendable disk and
+partition read-only at the block layer:
+
+```sh
+/sbin/nslu2-test disk --confirm-readonly
 blockdev --getro /dev/sda
 blockdev --getro /dev/sda1
 grep -E '^/dev/sda(1)? | /mnt/usb ' /proc/mounts || echo NSLU2_USB_NOT_MOUNTED
@@ -99,6 +115,11 @@ NSLU2_USB_MOUNT_RO_OK
 NSLU2_USB_FILES_OK
 NSLU2_USB_UNMOUNT_OK
 NSLU2_USB_INSPECTION_COMPLETE
+NSLU2_TEST_PASS: disk.guarded-helper
+NSLU2_TEST_PASS: disk.block-readonly disk=1 partition=1
+NSLU2_TEST_PASS: disk.clean-unmount
+NSLU2_TEST_RESULT: suite=disk status=PASS failed=0
+NSLU2_TEST_COMPLETE: suite=disk
 ```
 
 Both `blockdev --getro` commands must print `1`, and the final mount check must
@@ -106,6 +127,10 @@ print `NSLU2_USB_NOT_MOUNTED`. Do not manually mount the filesystem. In the
 serial kernel log, `write access unavailable, skipping orphan cleanup` is
 acceptable; `orphan cleanup on readonly fs` after the new block-read-only
 marker is a failure that must be investigated before another mount.
+
+To repeat every userspace diagnostic in one authenticated command, use
+`/sbin/nslu2-test all --confirm-readonly`. The combined mode runs RAM first and
+refuses to start the disk suite if any mandatory RAM check fails.
 
 ## Gate C — front-button power-off
 

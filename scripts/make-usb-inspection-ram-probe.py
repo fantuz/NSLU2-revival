@@ -30,6 +30,8 @@ FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 EXPECTED_USB_SERIAL = "4C530599950804111501"
 EXPECTED_LABEL = "NSLU2ROOT"
 EXPECTED_UUID = "832aa223-f21c-49bc-aa9a-d960e51333be"
+DIAGNOSTIC_BASELINE_BYTES = 623_460
+DIAGNOSTIC_BUDGET_BYTES = 786_432
 
 
 def digest(data):
@@ -85,11 +87,13 @@ def validate_entries(entries):
 
     for path in ("lib/firmware/NPE-B", "etc/udhcpc.script",
                  "sbin/ram-login", "sbin/read-factory-mac", "sbin/wait-crng",
-                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond"):
+                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond",
+                 "sbin/nslu2-test-ram", "sbin/nslu2-test"):
         _require_regular(entries, path)
     for path in ("etc/udhcpc.script", "sbin/ram-login",
                  "sbin/read-factory-mac", "sbin/wait-crng",
-                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond"):
+                 "sbin/nslu2-shutdown", "sbin/nslu2-buttond",
+                 "sbin/nslu2-test-ram", "sbin/nslu2-test"):
         _require_regular(entries, path, executable=True)
 
     buttond = entries["sbin/nslu2-buttond"][4]
@@ -121,6 +125,62 @@ def validate_entries(entries):
         if init.count(marker) != 1:
             raise ValueError(
                 f"PID 1 init missing or duplicating shutdown literal: {marker!r}"
+            )
+
+    if init.count(b"/sbin/nslu2-test-ram") != 1:
+        raise ValueError("PID 1 must auto-run the RAM test helper exactly once")
+    for forbidden in (b"/sbin/nslu2-test disk", b"/sbin/nslu2-test all",
+                      b"/sbin/inspect-usb-readonly"):
+        if forbidden in init:
+            raise ValueError(f"PID 1 contains forbidden disk-test path: {forbidden!r}")
+
+    ram_test = entries["sbin/nslu2-test-ram"][4]
+    for marker in (b"NSLU2_TEST_BEGIN: suite=ram",
+                   b"NSLU2_TEST_PASS: ram.",
+                   b"NSLU2_TEST_FAIL: ram.",
+                   b"NSLU2_TEST_RESULT: suite=ram",
+                   b"NSLU2_TEST_COMPLETE: suite=ram",
+                   b"NSLU2_TEST_FAILED: suite=ram"):
+        if marker not in ram_test:
+            raise ValueError(f"RAM test helper missing marker: {marker!r}")
+    for forbidden in (b"/dev/sd", b"/dev/mtd", b"--setrw",
+                      b"/sbin/inspect-usb-readonly"):
+        if forbidden in ram_test:
+            raise ValueError(f"RAM test helper contains disk/flash path: {forbidden!r}")
+    forbidden_ram_commands = {
+        b"mount", b"umount", b"blockdev", b"blkid", b"dd", b"mknod",
+        b"mdev", b"fdisk", b"sfdisk", b"mkfs", b"fsck", b"flash_erase",
+        b"nandwrite", b"chroot", b"pivot_root", b"switch_root", b"reboot",
+        b"poweroff", b"halt",
+    }
+    for line in ram_test.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(b"#"):
+            continue
+        command = stripped.split(None, 1)[0]
+        if command in forbidden_ram_commands:
+            raise ValueError(f"RAM test helper invokes forbidden command: {line!r}")
+
+    dispatcher = entries["sbin/nslu2-test"][4]
+    if dispatcher.count(b"/sbin/nslu2-test-ram") != 1:
+        raise ValueError("Diagnostic dispatcher must delegate RAM tests exactly once")
+    if dispatcher.count(b"/sbin/inspect-usb-readonly") != 1:
+        raise ValueError("Diagnostic dispatcher must delegate disk tests exactly once")
+    if dispatcher.count(b"blockdev --getro") != 2:
+        raise ValueError("Diagnostic dispatcher must verify both block read-only flags")
+    for marker in (b"disk --confirm-readonly", b"all --confirm-readonly",
+                   b"NSLU2_TEST_BEGIN: suite=disk",
+                   b"NSLU2_TEST_BEGIN: suite=all",
+                   b"NSLU2_TEST_COMPLETE: suite=disk",
+                   b"NSLU2_TEST_COMPLETE: suite=all"):
+        if marker not in dispatcher:
+            raise ValueError(f"Diagnostic dispatcher missing marker: {marker!r}")
+    for forbidden in (b"--setrw", b"blockdev --setro", b"mount -t",
+                      b"umount ", b"mkfs", b"fsck", b"/dev/mtd",
+                      b"flash_erase", b"nandwrite"):
+        if forbidden in dispatcher:
+            raise ValueError(
+                f"Diagnostic dispatcher bypasses guarded disk helper: {forbidden!r}"
             )
 
     shutdown = entries["sbin/nslu2-shutdown"][4]
@@ -225,6 +285,11 @@ def make_initramfs(archive_path):
         write_newc_entry(stream, inode, name, *values)
     write_newc_entry(stream, len(entries) + 1, "TRAILER!!!", 0, 0, 0, 0, b"")
     result = stream.getvalue()
+    if len(result) > DIAGNOSTIC_BUDGET_BYTES:
+        raise ValueError(
+            f"Initramfs exceeds diagnostic budget: {len(result)} > "
+            f"{DIAGNOSTIC_BUDGET_BYTES} bytes"
+        )
     if len(result) >= 0x00100000:
         raise ValueError("Initramfs exceeds 1 MiB reserved RAM window")
     return result, entries
@@ -407,6 +472,10 @@ def main():
             "file": cpio_path.name, "load": INITRAMFS_BASE,
             "end": initramfs_end, "bytes": len(cpio),
             "sha256": cpio_sha, "posix_cksum": cpio_sum,
+            "diagnostic_baseline_bytes": DIAGNOSTIC_BASELINE_BYTES,
+            "diagnostic_delta_bytes": len(cpio) - DIAGNOSTIC_BASELINE_BYTES,
+            "diagnostic_budget_bytes": DIAGNOSTIC_BUDGET_BYTES,
+            "diagnostic_budget_remaining_bytes": DIAGNOSTIC_BUDGET_BYTES - len(cpio),
         },
         "compressed_kernel": {
             "xz_offset": xz_offset, "xz_end": xz_end,
@@ -440,6 +509,17 @@ def main():
             "rear_reset_button_touched": False,
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
+        "diagnostics": {
+            "version": 1,
+            "auto_run": "/sbin/nslu2-test-ram",
+            "automatic_suites": ["ram"],
+            "manual_dispatcher": "/sbin/nslu2-test",
+            "manual_modes": ["ram", "disk", "all"],
+            "disk_confirmation": "--confirm-readonly",
+            "disk_delegate": "/sbin/inspect-usb-readonly",
+            "disk_auto_run": False,
+            "ram_log": "/tmp/nslu2-ram-tests.log",
+        },
     }
     (args.out / "manifest.json").write_text(
         json.dumps(manifest_data, indent=2, sort_keys=True) + "\n"
@@ -450,12 +530,14 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
+        "Diagnostics: RAM suite auto-runs once; disk/all suites require --confirm-readonly and retain the exact-media guard.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
         f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
         f"Appended DTB: offset {patched_dtb_offset:#x}, size {patched_dtb_size} bytes",
         f"CPIO load: {INITRAMFS_BASE:#010x}-{initramfs_end - 1:#010x} ({len(cpio)} bytes; {len(cpio):#010x})",
+        f"CPIO diagnostic growth: baseline {DIAGNOSTIC_BASELINE_BYTES} bytes, delta {len(cpio) - DIAGNOSTIC_BASELINE_BYTES:+d}, budget {DIAGNOSTIC_BUDGET_BYTES} bytes, remaining {DIAGNOSTIC_BUDGET_BYTES - len(cpio)} bytes",
         f"Kernel load: {KERNEL_BASE:#010x}-{KERNEL_BASE + len(patched) - 1:#010x} ({len(patched)} bytes; {len(patched):#010x})",
         f"{cpio_path.name}: sha256 {cpio_sha}; POSIX cksum {cpio_sum} {cpio_bytes}",
         f"{kernel_path.name}: sha256 {kernel_sha}; POSIX cksum {kernel_sum} {kernel_bytes}",
@@ -467,4 +549,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
