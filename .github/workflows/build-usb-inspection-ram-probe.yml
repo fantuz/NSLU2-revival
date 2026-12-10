@@ -1,0 +1,181 @@
+name: Build NSLU2 read-only USB inspection probe
+
+on:
+  push:
+    paths:
+      - .github/workflows/build-usb-inspection-ram-probe.yml
+      - scripts/build-usb-inspection-rootfs.sh
+      - scripts/make-usb-inspection-ram-probe.py
+      - scripts/read-factory-mac.sh
+      - scripts/wait-crng.sh
+      - scripts/prepare-mini-os.sh
+  pull_request:
+    paths:
+      - .github/workflows/build-usb-inspection-ram-probe.yml
+      - scripts/build-usb-inspection-rootfs.sh
+      - scripts/make-usb-inspection-ram-probe.py
+      - scripts/read-factory-mac.sh
+      - scripts/wait-crng.sh
+      - scripts/prepare-mini-os.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  usb-inspection-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build and inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget bzip2 zstd file \
+            device-tree-compiler cpio qemu-user-static e2fsprogs
+
+      - name: Fetch and verify the pinned OpenWrt inputs
+        run: |
+          bash scripts/prepare-mini-os.sh openwrt
+          printf '%s  %s\n' \
+            f442b9d7e7f93c39aa7ad57812ce0f42f43d81f08742f3fd4820be4c5b0eda97 \
+            out/mini-os/openwrt-2025/rootfs.tar.gz | sha256sum -c -
+          printf '%s  %s\n' \
+            a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9 \
+            out/mini-os/openwrt-2025/openwrt-raw-kernel.bin | sha256sum -c -
+          tar -tzf out/mini-os/openwrt-2025/rootfs.tar.gz \
+            | grep -E '(^|/)lib/firmware/NPE-B$'
+
+      - name: Build the static big-endian inspection rootfs
+        run: bash scripts/build-usb-inspection-rootfs.sh
+
+      - name: Validate BusyBox architecture and required applets
+        run: |
+          file out/usb-inspection-rootfs/busybox | tee out/usb-inspection-rootfs/busybox-file.txt
+          grep -Fq 'MSB' out/usb-inspection-rootfs/busybox-file.txt
+          grep -Fq 'statically linked' out/usb-inspection-rootfs/busybox-file.txt
+          qemu-armeb-static out/usb-inspection-rootfs/busybox --list \
+            > out/usb-inspection-rootfs/applets.txt
+          for applet in \
+            sh cat ls dmesg mount umount sync grep test blkid df \
+            ifconfig route udhcpc telnetd mkdir kill dd hexdump sed; do
+            grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
+          done
+          for forbidden in mkfs fsck fdisk chroot pivot_root switch_root mknod; do
+            ! grep -Fxq "$forbidden" out/usb-inspection-rootfs/applets.txt
+          done
+
+      - name: Exercise ext4 identity detection under QEMU
+        run: |
+          truncate -s 64M out/usb-inspection-rootfs/test-root.ext4
+          mkfs.ext4 -q -F \
+            -L NSLU2ROOT \
+            -U edac1aaf-a8e5-4acc-b228-b92c93e40923 \
+            out/usb-inspection-rootfs/test-root.ext4
+          qemu-armeb-static out/usb-inspection-rootfs/busybox blkid \
+            out/usb-inspection-rootfs/test-root.ext4 \
+            | tee out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'LABEL="NSLU2ROOT"' out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'UUID="edac1aaf-a8e5-4acc-b228-b92c93e40923"' \
+            out/usb-inspection-rootfs/blkid-ext4.txt
+          grep -Fq 'TYPE="ext4"' out/usb-inspection-rootfs/blkid-ext4.txt
+
+      - name: Validate the guarded read-only helper
+        run: |
+          testroot="$(mktemp -d)"
+          cleanup() { sudo rm -rf "$testroot"; }
+          trap cleanup EXIT
+          sudo tar --numeric-owner -xzf \
+            out/usb-inspection-rootfs/mini-rootfs.tar.gz -C "$testroot"
+          test -b "$testroot/dev/sda"
+          test -b "$testroot/dev/sda1"
+          test "$(stat -c '%t:%T' "$testroot/dev/sda")" = 8:0
+          test "$(stat -c '%t:%T' "$testroot/dev/sda1")" = 8:1
+          test "$(stat -c '%a' "$testroot/dev/sda")" = 600
+          test "$(stat -c '%a' "$testroot/dev/sda1")" = 600
+          test -d "$testroot/mnt/usb"
+          test -x "$testroot/sbin/inspect-usb-readonly"
+          sh -n "$testroot/sbin/inspect-usb-readonly"
+          grep -Fxq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq '4C530599950804111501' "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2ROOT' "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'edac1aaf-a8e5-4acc-b228-b92c93e40923' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_INSPECTION_COMPLETE' \
+            "$testroot/sbin/inspect-usb-readonly"
+          helper_no_comments="$(mktemp)"
+          sed '/^[[:space:]]*#/d' "$testroot/sbin/inspect-usb-readonly" \
+            > "$helper_no_comments"
+          ! grep -Eiq \
+            '(^|[^[:alnum:]_])(mkfs|fsck|fdisk|chroot|pivot_root|switch_root|flash_erase)([^[:alnum:]_]|$)|/dev/mtd|dd[[:space:]].*of=|mount[[:space:]].*(-o[[:space:]]*)?(rw|remount)' \
+            "$helper_no_comments"
+          test "$(grep -Fc 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            "$helper_no_comments")" -eq 1
+
+      - name: Build the RAM-only USB inspection probe twice
+        run: |
+          python3 scripts/make-usb-inspection-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/usb-inspection-rootfs/mini-rootfs.tar.gz \
+            --out out/usb-inspection-probe
+          python3 scripts/make-usb-inspection-ram-probe.py \
+            --kernel out/mini-os/openwrt-2025/openwrt-raw-kernel.bin \
+            --mini-rootfs out/usb-inspection-rootfs/mini-rootfs.tar.gz \
+            --out out/usb-inspection-probe-rebuilt
+          cmp \
+            out/usb-inspection-probe/nslu2-usb-inspection-initramfs.cpio \
+            out/usb-inspection-probe-rebuilt/nslu2-usb-inspection-initramfs.cpio
+          cmp \
+            out/usb-inspection-probe/nslu2-usb-inspection-kernel.bin \
+            out/usb-inspection-probe-rebuilt/nslu2-usb-inspection-kernel.bin
+
+      - name: Inspect packed nodes, scripts, checksums and DTB record
+        run: |
+          cd out/usb-inspection-probe
+          cpio -itv < nslu2-usb-inspection-initramfs.cpio | tee cpio-list.txt
+          grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+0[[:space:]].*dev/sda$' cpio-list.txt
+          grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+1[[:space:]].*dev/sda1$' cpio-list.txt
+          grep -Eq '^drwxr-xr-x.*[[:space:]]mnt/usb$' cpio-list.txt
+          cpio -i --to-stdout init \
+            < nslu2-usb-inspection-initramfs.cpio > init.txt
+          cpio -i --to-stdout sbin/inspect-usb-readonly \
+            < nslu2-usb-inspection-initramfs.cpio > inspect-usb-readonly
+          sh -n init.txt
+          sh -n inspect-usb-readonly
+          ! grep -Fq '/sbin/inspect-usb-readonly' init.txt
+          grep -Fxq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
+            inspect-usb-readonly
+          sha256sum -c sha256.txt
+          cksum nslu2-usb-inspection-initramfs.cpio \
+            nslu2-usb-inspection-kernel.bin | cmp - posix-cksum.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path('manifest.json').read_text())
+          cpio_size = Path('nslu2-usb-inspection-initramfs.cpio').stat().st_size
+          kernel_size = Path('nslu2-usb-inspection-kernel.bin').stat().st_size
+          assert cpio_size < 0x100000
+          assert 0x01D00000 + cpio_size <= 0x01E00000
+          assert 0x01D00000 + cpio_size < 0x01FF3000
+          assert 0x01000000 + kernel_size < 0x01400000
+          rendered = json.dumps(data, sort_keys=True).lower()
+          assert '0x01d00000' in rendered or str(0x01D00000) in rendered
+          assert hex(0x01D00000 + cpio_size) in rendered or str(0x01D00000 + cpio_size) in rendered
+          assert 'ram/tftp read-only inspection candidate; never flash' in rendered
+          PY
+
+      - name: Save the USB inspection build record and boot pair
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-usb-inspection-ram-probe
+          path: |
+            out/usb-inspection-rootfs/
+            out/usb-inspection-probe/
+          if-no-files-found: error
+
+
