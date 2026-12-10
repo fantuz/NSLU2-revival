@@ -6,6 +6,7 @@ on:
       - .github/workflows/build-usb-inspection-ram-probe.yml
       - scripts/build-usb-inspection-rootfs.sh
       - scripts/make-usb-inspection-ram-probe.py
+      - scripts/nslu2-buttond.c
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -14,6 +15,7 @@ on:
       - .github/workflows/build-usb-inspection-ram-probe.yml
       - scripts/build-usb-inspection-rootfs.sh
       - scripts/make-usb-inspection-ram-probe.py
+      - scripts/nslu2-buttond.c
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -60,9 +62,16 @@ jobs:
             > out/usb-inspection-rootfs/applets.txt
           for applet in \
             sh cat ls dmesg mount umount sync grep test blkid blockdev df \
-            ifconfig route udhcpc telnetd mkdir kill dd hexdump sed; do
+            ifconfig route udhcpc telnetd mkdir kill dd hexdump sed \
+            halt poweroff reboot; do
             grep -Fxq "$applet" out/usb-inspection-rootfs/applets.txt
           done
+          for option in HALT POWEROFF REBOOT; do
+            grep -Fxq "CONFIG_${option}=y" \
+              out/usb-inspection-rootfs/busybox.config
+          done
+          ! grep -Fxq 'CONFIG_FEATURE_CALL_TELINIT=y' \
+            out/usb-inspection-rootfs/busybox.config
           for forbidden in mkfs fsck fdisk chroot pivot_root switch_root mknod; do
             ! grep -Fxq "$forbidden" out/usb-inspection-rootfs/applets.txt
           done
@@ -82,7 +91,7 @@ jobs:
             out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'TYPE="ext4"' out/usb-inspection-rootfs/blkid-ext4.txt
 
-      - name: Validate the guarded read-only helper
+      - name: Validate guarded USB and safe power helpers
         run: |
           testroot="$(mktemp -d)"
           cleanup() { sudo rm -rf "$testroot"; }
@@ -96,6 +105,87 @@ jobs:
           test "$(stat -c '%a' "$testroot/dev/sda")" = 600
           test "$(stat -c '%a' "$testroot/dev/sda1")" = 600
           test -d "$testroot/mnt/usb"
+          test -x "$testroot/sbin/nslu2-shutdown"
+          test -x "$testroot/sbin/nslu2-buttond"
+          sh -n "$testroot/sbin/nslu2-shutdown"
+          file "$testroot/sbin/nslu2-buttond" \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          grep -Fq 'MSB' out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          grep -Fq 'statically linked' \
+            out/usb-inspection-rootfs/nslu2-buttond-file.txt
+          qemu-armeb-static "$testroot/sbin/nslu2-buttond" --self-test \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' \
+            out/usb-inspection-rootfs/nslu2-buttond-target-self-test.txt
+          test -x out/usb-inspection-rootfs/nslu2-buttond-native-test
+          out/usb-inspection-rootfs/nslu2-buttond-native-test --self-test \
+            | tee out/usb-inspection-rootfs/nslu2-buttond-native-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' \
+            out/usb-inspection-rootfs/nslu2-buttond-native-self-test.txt
+          grep -Eq 'kill[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*SIGUSR2[[:space:]]*\)' \
+            scripts/nslu2-buttond.c
+          grep -Fq 'KEY_POWER' scripts/nslu2-buttond.c
+          grep -Fq '/sys/class/gpio' scripts/nslu2-buttond.c
+          grep -Fq '/dev/input/event' scripts/nslu2-buttond.c
+          ! grep -Fq 'KEY_RESTART' scripts/nslu2-buttond.c
+          ! grep -Eq 'kill[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*SIG(TERM|USR1)' \
+            scripts/nslu2-buttond.c
+          ! grep -Eq '(^|[^[:alnum:]_])(execl|execle|execlp|execv|execve|execvp|system|popen)[[:space:]]*\(' \
+            scripts/nslu2-buttond.c
+          for trap_line in \
+            "trap 'shutdown_request halt' USR1" \
+            "trap 'shutdown_request poweroff' USR2" \
+            "trap 'shutdown_request reboot' TERM"; do
+            test "$(grep -Fxc "$trap_line" "$testroot/sbin/init")" -eq 1
+          done
+          grep -Fq '/sbin/nslu2-shutdown "$action"' "$testroot/sbin/init"
+          grep -Fq '/sbin/nslu2-buttond &' "$testroot/sbin/init"
+          python3 - "$testroot/sbin/init" "$testroot/sbin/nslu2-shutdown" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          init = Path(sys.argv[1]).read_text()
+          shutdown = Path(sys.argv[2]).read_text()
+          traps = (
+              "trap 'shutdown_request halt' USR1",
+              "trap 'shutdown_request poweroff' USR2",
+              "trap 'shutdown_request reboot' TERM",
+          )
+          for line in traps:
+              assert init.count(line) == 1
+          assert init.count('/sbin/nslu2-shutdown "$action"') == 1
+          assert init.count('/sbin/nslu2-buttond &') == 1
+          assert re.search(r'(?m)^\s*shutdown_in_progress=0\s*$', init)
+          assert ' -f' not in init
+
+          required = (
+              'NSLU2_SHUTDOWN_BEGIN',
+              'cd /',
+              'umount /mnt/usb',
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          )
+          for marker in required:
+              assert shutdown.count(marker) == 1
+          syncs = list(re.finditer(r'(?m)^\s*sync\s*$', shutdown))
+          assert syncs
+          sync_at = syncs[-1].start()
+          assert shutdown.index('cd /') < shutdown.index('umount /mnt/usb') < sync_at
+          for action in ('/sbin/halt -f', '/sbin/poweroff -f', '/sbin/reboot -f'):
+              assert shutdown.index(action) > sync_at
+          forbidden = (
+              r'\bumount\s+-(?:f|l)\b',
+              r'--setrw\b',
+              r'\bmount\b[^\n]*(?:\brw\b|\bremount\b)',
+              r'\b(?:mkfs|fsck|flash_erase)\b',
+              r'/dev/mtd',
+              r'\bfis\s+(?:write|erase)\b',
+          )
+          for pattern in forbidden:
+              assert not re.search(pattern, shutdown)
+          PY
           test -x "$testroot/sbin/inspect-usb-readonly"
           sh -n "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
@@ -174,13 +264,78 @@ jobs:
           grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+0[[:space:]].*dev/sda$' cpio-list.txt
           grep -Eq '^brw-------.*[[:space:]]8,[[:space:]]+1[[:space:]].*dev/sda1$' cpio-list.txt
           grep -Eq '^drwxr-xr-x.*[[:space:]]mnt/usb$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-shutdown$' cpio-list.txt
+          grep -Eq '^-rwxr-xr-x.*[[:space:]]sbin/nslu2-buttond$' cpio-list.txt
           cpio -i --to-stdout init \
             < nslu2-usb-inspection-initramfs.cpio > init.txt
           cpio -i --to-stdout sbin/inspect-usb-readonly \
             < nslu2-usb-inspection-initramfs.cpio > inspect-usb-readonly
+          cpio -i --to-stdout sbin/nslu2-shutdown \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-shutdown
+          cpio -i --to-stdout sbin/nslu2-buttond \
+            < nslu2-usb-inspection-initramfs.cpio > nslu2-buttond
           sh -n init.txt
           sh -n inspect-usb-readonly
+          sh -n nslu2-shutdown
           ! grep -Fq '/sbin/inspect-usb-readonly' init.txt
+          for trap_line in \
+            "trap 'shutdown_request halt' USR1" \
+            "trap 'shutdown_request poweroff' USR2" \
+            "trap 'shutdown_request reboot' TERM"; do
+            test "$(grep -Fxc "$trap_line" init.txt)" -eq 1
+          done
+          grep -Fq '/sbin/nslu2-shutdown "$action"' init.txt
+          grep -Fq '/sbin/nslu2-buttond &' init.txt
+          file nslu2-buttond | tee nslu2-buttond-file.txt
+          grep -Fq 'MSB' nslu2-buttond-file.txt
+          grep -Fq 'statically linked' nslu2-buttond-file.txt
+          qemu-armeb-static nslu2-buttond --self-test \
+            | tee nslu2-buttond-self-test.txt
+          grep -Fxq 'NSLU2_BUTTON_SELFTEST_OK' nslu2-buttond-self-test.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          init = Path('init.txt').read_text()
+          shutdown = Path('nslu2-shutdown').read_text()
+          traps = (
+              "trap 'shutdown_request halt' USR1",
+              "trap 'shutdown_request poweroff' USR2",
+              "trap 'shutdown_request reboot' TERM",
+          )
+          for line in traps:
+              assert init.count(line) == 1
+          assert init.count('/sbin/nslu2-shutdown "$action"') == 1
+          assert init.count('/sbin/nslu2-buttond &') == 1
+          assert ' -f' not in init
+
+          required = (
+              'NSLU2_SHUTDOWN_BEGIN',
+              'cd /',
+              'umount /mnt/usb',
+              '/sbin/halt -f',
+              '/sbin/poweroff -f',
+              '/sbin/reboot -f',
+          )
+          for marker in required:
+              assert shutdown.count(marker) == 1
+          syncs = list(re.finditer(r'(?m)^\s*sync\s*$', shutdown))
+          assert syncs
+          sync_at = syncs[-1].start()
+          assert shutdown.index('cd /') < shutdown.index('umount /mnt/usb') < sync_at
+          for action in ('/sbin/halt -f', '/sbin/poweroff -f', '/sbin/reboot -f'):
+              assert shutdown.index(action) > sync_at
+          forbidden = (
+              r'\bumount\s+-(?:f|l)\b',
+              r'--setrw\b',
+              r'\bmount\b[^\n]*(?:\brw\b|\bremount\b)',
+              r'\b(?:mkfs|fsck|flash_erase)\b',
+              r'/dev/mtd',
+              r'\bfis\s+(?:write|erase)\b',
+          )
+          for pattern in forbidden:
+              assert not re.search(pattern, shutdown)
+          PY
           grep -Fq 'mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb' \
             inspect-usb-readonly
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
@@ -226,6 +381,22 @@ jobs:
           assert '0x01d00000' in rendered or str(0x01D00000) in rendered
           assert hex(0x01D00000 + cpio_size) in rendered or str(0x01D00000 + cpio_size) in rendered
           assert 'ram/tftp read-only inspection candidate; never flash' in rendered
+          assert data['power_control']['manual_commands'] == [
+              'halt', 'poweroff', 'reboot'
+          ]
+          assert data['power_control']['pid1_signals'] == {
+              'SIGUSR1': 'halt', 'SIGUSR2': 'poweroff', 'SIGTERM': 'reboot'
+          }
+          assert data['power_control']['front_button']['gpio'] == 5
+          assert data['power_control']['front_button']['linux_key_code'] == 116
+          assert data['power_control']['front_button']['request'] == 'SIGUSR2 to PID 1'
+          assert data['power_control']['hardware_poweroff'] == {
+              'compatible': 'gpio-poweroff',
+              'gpio': 8,
+              'active': 'high',
+              'timeout_ms': 5000,
+          }
+          assert data['power_control']['rear_reset_button_touched'] is False
           PY
 
       - name: Save the USB inspection build record and boot pair
@@ -237,4 +408,5 @@ jobs:
             out/usb-inspection-rootfs/
             out/usb-inspection-probe/
           if-no-files-found: error
+
 
