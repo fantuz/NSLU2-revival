@@ -104,6 +104,9 @@ jobs:
           test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
             hexdump -n 6 -v -e '6/1 "%02x"' \
             out/usb-inspection-rootfs/busybox)" = 7f454c460102
+          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+            hexdump -s 18 -n 2 -v -e '2/1 "%02x"' \
+            out/usb-inspection-rootfs/busybox)" = 0028
           qemu-armeb-static out/usb-inspection-rootfs/busybox date +%s \
             | grep -Eq '^[0-9]+$'
           qemu-armeb-static out/usb-inspection-rootfs/busybox sh -c 'ulimit -n' \
