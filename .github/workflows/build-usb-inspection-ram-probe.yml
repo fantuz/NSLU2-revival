@@ -101,6 +101,13 @@ jobs:
           printf nslu2-diagnostics \
             | qemu-armeb-static out/usb-inspection-rootfs/busybox cksum \
             | grep -Eq '^[0-9]+[[:space:]]+17$'
+          test "$(qemu-armeb-static out/usb-inspection-rootfs/busybox \
+            hexdump -n 6 -v -e '6/1 "%02x"' \
+            out/usb-inspection-rootfs/busybox)" = 7f454c460102
+          qemu-armeb-static out/usb-inspection-rootfs/busybox date +%s \
+            | grep -Eq '^[0-9]+$'
+          qemu-armeb-static out/usb-inspection-rootfs/busybox sh -c 'ulimit -n' \
+            | grep -Eq '^[0-9]+$'
 
       - name: Exercise ext4 identity detection under QEMU
         run: |
@@ -325,6 +332,7 @@ jobs:
                   expected[relative] = sha256(source.read()).hexdigest()
                   assert digest == expected[relative]
           assert tuple(expected) == (
+              'bin/busybox',
               'lib/firmware/NPE-B',
               'bin/config_generate',
               'etc/board.d/02_network',
@@ -544,7 +552,7 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 2,
+              'version': 3,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',
@@ -556,14 +564,17 @@ jobs:
               'expected_rootfs_hash_manifest':
                   '/etc/nslu2-expected-rootfs.sha256',
               'ram_coverage': [
-                  'network-and-listener', 'memory-and-crng', 'pci-usb',
+                  'network-and-listener', 'memory-and-crng',
+                  'service-platform-and-headroom', 'pci-usb',
                   'gpio-button-and-poweroff', 'leds', 'mtd-nvmem-metadata',
                   'rtc-metadata',
               ],
               'disk_coverage': [
                   'exact-media-and-partition-map', 'block-read-only',
-                  '8-mib-read-sample', 'ext4-ro-noload-policy',
+                  'usb-link-and-read-timing', '8-mib-read-sample',
+                  'ext4-ro-noload-policy',
                   'kernel-error-screen', 'openwrt-readiness',
+                  'openwrt-abi-and-service-prereqs',
                   'pinned-rootfs-hashes', 'free-space', 'clean-unmount',
               ],
           }
@@ -578,4 +589,5 @@ jobs:
             out/usb-inspection-rootfs/
             out/usb-inspection-probe/
           if-no-files-found: error
+
 
