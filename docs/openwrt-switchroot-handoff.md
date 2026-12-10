@@ -1,6 +1,6 @@
 # Guarded RAM-to-USB OpenWrt handoff
 
-**Status: design only. This handoff is not implemented, built, reviewed, or
+**Status: reviewed design only. This handoff is not implemented, built, or
 authorized for NSLU2 hardware.** Continue to use only the accepted read-only
 artifact and the [combined USB and power-control validation](../tests/combined-usb-power-control-hardware-plan.md).
 
@@ -68,8 +68,11 @@ All of these gates can be implemented and run before any new hardware trial.
   or unresolved links outside the extracted root.
 - Resolve `/sbin/init` through all symlinks and require the final target to be
   executable inside the root.
-- Require `/dev`, `/dev/pts`, `/proc`, `/sys`, `/tmp`, and `/run` directories
-  in the target root.
+- Require the mount targets that exist in the pristine archive: `/dev`,
+  `/proc`, `/sys`, and `/tmp`. Do not require `/dev/pts` or `/run`; they are
+  absent from this root. If an implementation truly needs another directory,
+  it must document and create it only after the writable mount is explicitly
+  authorized.
 
 Reuse the diagnostics-v4 24-file manifest as the minimum handoff baseline, and
 extend it when dependency analysis identifies additional boot-critical shared
@@ -78,8 +81,10 @@ libraries. The pinned chain already includes:
 - `/sbin/init` and its resolved target;
 - `/sbin/procd`, `/sbin/ubusd`, and `/bin/ubus`;
 - `/bin/busybox`;
-- `/lib/ld-musl-armeb.so.1` and every library needed by the boot-critical
-  executables;
+- `/lib/libc.so`; diagnostics v4 separately checks the exact
+  `/lib/ld-musl-armeb.so.1 -> libc.so` symlink. Before a writable handoff is
+  built, offline ELF analysis must extend the manifest to every `DT_NEEDED`
+  dependency of the selected boot-critical executables;
 - `/etc/preinit`, `/etc/inittab`, and `/etc/init.d/boot`;
 - `/bin/config_generate` and `/etc/board.d/02_network`;
 - `/sbin/netifd` and its DHCP protocol helper;
@@ -204,11 +209,13 @@ PID 1 performs the following ordered transition:
 No child shell may attempt this operation. `switch_root` requires PID 1 and
 also releases the old initramfs memory, which is important on a 32 MiB system.
 
-Before moving pseudo-filesystems, any failure must unmount `/newroot`, sync,
-emit a failure marker, and return to the RAM environment. If the final
-`switch_root` call unexpectedly returns, PID 1 must emit a serial failure,
-restore moved mounts where possible, and remain alive; it must not exit and
-panic the kernel.
+Before the final commit point, any failure must restore any mount already
+moved, unmount `/newroot`, sync, emit a failure marker, and return to the RAM
+environment. The `NSLU2_HANDOFF_SWITCH_ROOT` marker is the point of no return:
+stock BusyBox replaces PID 1 and cannot promise rollback if `switch_root` or
+the target init fails. All reversible validation must therefore finish before
+that marker. A post-marker failure is terminal for that boot and requires the
+serial log plus a host-side filesystem inspection before retrying.
 
 ## Required transition markers
 
