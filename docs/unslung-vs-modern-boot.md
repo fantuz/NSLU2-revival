@@ -14,10 +14,21 @@ The [contemporary Unslung account](https://www.usenix.org/system/files/login/art
 
 The [2025 NSLU2 author](https://dflund.se/~triad/krad/linksys-nslu2/) demonstrated a flashed factory image and a matching ext4 USB root in the port nearest power. OpenWrt's [NSLU2 image recipe](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/ixp4xx/image/Makefile) wraps an appended-DTB kernel with APEX, while its [device-tree patch](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/ixp4xx/patches-6.12/301-ARM-dts-ixp4xx-Boot-NSLU2-from-harddrive.patch) supplies the USB root argument. This modern root filesystem is **one ext4 partition**; it does not call for Unslung's ext3/conf/swap preparation or `/sbin/unsling`.
 
-## What our RAM boot tests and does not test
+## What direct RedBoot RAM boot established
 
-Our test TFTP-loads the extracted raw kernel at `0x01000000`, verifies its bytes, then uses plain OEM RedBoot `exec` without writing flash. [RedBoot's `exec` guide](https://ecos.sourceware.org/docs-latest/redboot/exec-command.html) says the kernel base defaults to the last `load`. The [same author's IXP4xx page](https://dflund.se/~triad/krad/ixp4xx/) gives a direct TFTP `zImage` plus `exec` example for **USR8200**, not NSLU2. We found no published successful direct OEM RedBoot `exec` of this specific NSLU2 OpenWrt image.
+The first transfer put a published raw kernel at `0x01000000`. Its
+[checked transfer record](../tests/tftp-ram-transfer-2026-12-08.md) establishes
+the bytes in RAM. An early attempt to reach USB root produced inconclusive
+LED and network evidence.
 
-Thus bypassing APEX is a real difference from the published success, but it is **not proven to be the cause** of our stall. The observed status LED activity suggests some kernel code executes; it does not establish USB root mounting. A different `exec` entry address, flash header, or historical Unslung partition layout should not be applied as a blind fix. A passive [3.3 V serial console](serial-console.md) can show the actual kernel command line, PCI/USB enumeration, and any VFS/root error.
+The later RAM probe used a matched kernel and initramfs with an explicit
+`exec 0x01000000`. It reached Linux 6.12.33 and BusyBox `/init` on Unit A
+with OEM RedBoot still installed. This established a direct RedBoot-to-Linux
+handoff for the **paired RAM probe**. Starting the unmodified published raw
+kernel and mounting the published OpenWrt USB root as `/` remain separate
+tests. [RAM hardware record](../tests/ram-boot-2026-12-09.md).
 
-Before USB root or a userspace log service starts, this test has nowhere durable to write kernel logs. The appended device tree directs `console=ttyS0,115200n8` to the UART. RedBoot's Telnet connection is a bootloader console and does not turn into a Linux console after `exec`. The pinned [OpenWrt generic kernel config](https://github.com/openwrt/openwrt/blob/53b213b99b9ff801336a44354b9f163847b2a13b/target/linux/generic/config-6.12) does not enable netconsole or kernel IP autoconfiguration, so adding a network log target to the command line alone will not expose early boot messages.
+RedBoot's Telnet console ends at handoff. Use the receive-only UART at
+`ttyS0,115200n8` for early kernel output and the RAM probe's diagnostic
+network shell after userspace comes up. See the
+[reproduction steps](revival-journey.md#reproduce-the-working-baseline).

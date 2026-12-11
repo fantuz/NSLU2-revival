@@ -1,25 +1,50 @@
 # Roadmap
 
-**Project goal:** establish a repeatable way to boot a modern Linux userspace on an original 32 MiB Linksys NSLU2 while preserving its existing flash and original USB media. OpenWrt Linux 6.12.33 is the working kernel candidate; a different distribution can follow once boot, network, and USB root are measured.
+The goal is a repeatable modern Linux boot on an original 32 MiB Linksys
+NSLU2, with a usable USB root and a documented route back to the original
+system. See the [revival journey](revival-journey.md) for reproduction and the
+[evidence ledger](progress.md) for observations.
 
-This page is a plan, not a claim that every stage works on hardware. [Progress and evidence](progress.md) records what was actually observed. [Test records](../tests/) carry commands, checksums, and logs.
+## Milestones as of December 11, 2026
 
-| Milestone | Status on 2026-12-09 | Acceptance evidence |
+| Milestone | What is established | Evidence still needed |
 | --- | --- | --- |
-| **[M1 — Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10)** | Working-unit baseline complete; the other two units and serial input remain to inventory | OEM RedBoot 1.92 caught over Ethernet; TFTP RAM load checked; Linux 6.12.33 identifies the NSLU2 and executes BusyBox `/init` in RAM. The V2 marker was observed, but no reliable bidirectional serial shell. No flash write was made by this project. |
-| **[M2 — RAM DHCP/Telnet hardware](https://github.com/fantuz/NSLU2-revival/issues/11)** | Partial hardware pass; corrected shell pending | Hardware proved NPE-B/eth0, static fallback at `192.168.0.77`, ping, and TCP 2323. The earlier image then failed PTY allocation. Load the [PTY-corrected DHCP RAM probe](ram-network-probe.md), verify both RedBoot checksums and the repeated token, and save one accepted token-gated shell session. A DHCP lease and corrected board shell remain unverified. |
-| **[M3 — USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12)** | Pending M2 or another control channel | Detect the expendable key, create or discover `/dev/sda1`, mount ext4 first for inspection, then run the published OpenWrt root filesystem. Record `/proc/mounts`, boot log, network address, and a repeated clean boot/shutdown. Keep the original Debian key aside. |
-| **[M4 — Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13)** | Pending a stable M2/M3 baseline | Reproduce a kernel from a recorded source commit and saved `.config`; change one group of options at a time; compare compressed size, decompressed Image, boot memory, Ethernet, USB, and ext4. Preserve the known-working RAM image. A different userspace such as Debian is a subsequent experiment on the fresh key. |
-| **[M5 — Optional persistent boot and recovery](https://github.com/fantuz/NSLU2-revival/issues/14)** | Deferred | Only after M2–M4: document backup of original flash and USB, a verified recovery path, a reviewed persistent image, and a separate explicit decision to flash. The proof of concept does not require a flash write. |
-| **[M6 — Tiny-appliance service profiles](https://github.com/fantuz/NSLU2-revival/issues/16)** | Design captured; pending a stable M2–M4 base | Qualify one bounded role at a time from the [service-profile plan](service-profiles.md). Preserve source/package locks, at least 8 MiB idle `MemAvailable`, controlled shutdown, explicit port/log limits, repeated cold boots, workload evidence, and a 24–72 hour soak. |
+| [M1 · Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10) | Unit A's OEM RedBoot, TFTP checksum and receive-only serial path. | Per-unit PSU and USB inventory, RedBoot version and read-only recovery route for Units B and C. Use the [inventory record](../tests/unit-inventory-template.md). |
+| [M2 · RAM DHCP and shell](https://github.com/fantuz/NSLU2-revival/issues/11) | Unit A restored the factory MAC before DHCP, waited for CRNG, then opened an authenticated PTY shell. | Record both a denied and accepted token session, downloaded SHA-256 and both RedBoot checksums together in the next current-artifact trial. |
+| [M3 · USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12) | One spare key enumerates and diagnostics v6 passed build/validation CI. The earlier mount did not qualify as no-write. | Run the v6 read-only gate and real front-button power-off. Then build, review and run the separate writable handoff. Record `procd` as PID 1, USB at `/`, factory MAC and router DHCP, authenticated access, memory, clean shutdown and a clean host filesystem check. Repeat from power-off. |
+| [M4 · Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13) | Linux 6.12.33 is the board-proven RAM baseline. Two clean CI builds produced identical Linux 6.18.66 kernel bytes after the build identity was pinned. [PR #17](https://github.com/fantuz/NSLU2-revival/pull/17). | Qualify the 6.18 baseline on Unit A before measuring one config change at a time against memory, Ethernet, USB and ext4. |
+| [M5 · Optional persistent boot](https://github.com/fantuz/NSLU2-revival/issues/14) | OEM RedBoot/TFTP provides the temporary path. | After repeatable USB boot, decide whether persistence warrants the extra recovery work. Review per-unit backups, MTD policy, the precise image and recovery procedure before any separately authorized flash test. |
+| [M6 · Tiny appliance services](https://github.com/fantuz/NSLU2-revival/issues/16) | Recovery, DNS-filtering and ChaosKey/time profiles are documented. | After M2–M4, pick one native big-endian role and measure representative workload, at least 8 MiB idle `MemAvailable`, bounded writes/logs, clean shutdown, repeated cold boots and a 24–72-hour soak. [Service profiles](service-profiles.md). |
 
 ## Immediate sequence
 
-1. Continue M2 with **both USB ports empty** and serial receive-only. The first hardware run proved NPE/Ethernet, static fallback, ping, and TCP 2323, then exposed a PTY-allocation defect. The [network probe build record](../tests/ram-network-build-2026-12-09.md) identifies the corrected CI artifact; its repeated token and PTY-backed shell still require a board trial, and no DHCP lease has been observed.
-2. If M2 fails, preserve the full serial and host logs. Separate firmware/PHY startup, link, DHCP, IP reachability, and Telnet/PTY failures before changing the image. The [output-only RAM marker](output-only-ram-marker.md) is an integrated, CI-checked fallback for isolating serial output; it has not been tried on this board.
-3. For M3, add a block device node for the spare key: the minimal initramfs has no `/dev/sda1`. A fixed one-key trial can stage block major 8, minor 1; a later multi-key/hub procedure should discover devices via sysfs or `mdev`. Mount read-only for the first inspection.
-4. After a working M2/M3 baseline, start M4 as a separate kernel branch. The current probe patches a published zImage's device tree; it does not rebuild or shrink the kernel. Keep M5 optional.
-5. Treat M6 as three separate appliance experiments, not a package bundle: recovery shepherd first, then a DNS canary and ChaosKey/time node after the base image has measurable headroom.
+1. [#48](https://github.com/fantuz/NSLU2-revival/issues/48) — generate the
+   v6 artifact-verified pin from
+   [post-merge run 48619553452](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452).
+   Validate names, versions, hashes, checksums, sizes and load ranges as a set.
+   Keep the historical v4 values associated with their own build.
+2. Run the v6 campaign on Unit A with one expendable key. Collect M2 login
+   evidence and the read-only part of M3 in the same boot, then test the front
+   Power button after collecting logs. Verify a real reboot in its own run.
+   [Campaign gate](revival-journey.md#continue-to-the-diagnostics-v6-hardware-gate).
+3. Use the [guarded handoff design](openwrt-switchroot-handoff.md) for the
+   distinct writable-root test. The read-only v6 campaign establishes the
+   media preflight before the writable artifact is promoted.
+
+## Follow-up work
+
+- [#46](https://github.com/fantuz/NSLU2-revival/issues/46) adds same-boot
+  testing of both ports with serial-based rediscovery, clean unmount and a
+  fresh read-only guard for the re-enumerated device. First prove one port.
+- [#47](https://github.com/fantuz/NSLU2-revival/issues/47) adds simulated
+  shutdown dispatch/cleanup checks while retaining physical power-off and
+  reboot criteria.
+- [#49](https://github.com/fantuz/NSLU2-revival/issues/49) tracks
+  manifest-driven host preparation and redacted report collection for repeated
+  tests.
+- Per-unit recovery inventory and offline kernel work can proceed alongside
+  Unit A's acceptance. Debian and service work follow the relevant stable
+  hardware baseline.
 
 ## Integration and evidence rules
 
@@ -31,4 +56,4 @@ This page is a plan, not a claim that every stage works on hardware. [Progress a
 
 ## Kernel-size direction
 
-The current [CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966) measured a 3,141,223-byte patched zImage, an 11,038,520-byte decompressed Image, and a 261,068-byte initramfs. Kernel rebuilding offers more room than removing small BusyBox applets. Candidates for a dedicated USB ext4 build include size optimization and dropping filesystem and board drivers that the NSLU2 does not use. Keep PCI, EHCI/OHCI, USB storage, SCSI disk, ext4, Ethernet/NPE/QMGR/firmware loading, serial, and swap until the final boot path is measured. The published June 2025 binary's exact `.config` is not available here, so candidate removals need a reproducible build and board comparison.
+A historical [6.12 network-probe CI build](https://github.com/fantuz/NSLU2-revival/actions/runs/48225503966) measured a 3,141,223-byte patched zImage, an 11,038,520-byte decompressed Image, and a 261,068-byte initramfs. Kernel rebuilding offers more room than removing small BusyBox applets. Candidates for a dedicated USB ext4 build include size optimization and dropping filesystem and board drivers that the NSLU2 does not use. Keep PCI, EHCI/OHCI, USB storage, SCSI disk, ext4, Ethernet/NPE/QMGR/firmware loading, serial, and swap until the final boot path is measured. The published June 2025 binary's exact `.config` is not available here, so candidate removals need a reproducible build and board comparison.

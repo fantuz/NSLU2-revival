@@ -98,7 +98,7 @@ root_part=/dev/sdX1
 test "$(lsblk -nro FSTYPE "$root_part")" = ext4
 test -z "$(lsblk -nro MOUNTPOINTS "$root_part" | tr -d '[:space:]')"
 sudo install -d -m 0755 /mnt/nslu2-6.18-preflight
-sudo mount -o ro "$root_part" /mnt/nslu2-6.18-preflight
+sudo mount -o ro,noload "$root_part" /mnt/nslu2-6.18-preflight
 trap 'sudo umount /mnt/nslu2-6.18-preflight' EXIT
 test -x /mnt/nslu2-6.18-preflight/sbin/init
 test -s /mnt/nslu2-6.18-preflight/lib/firmware/NPE-B
@@ -155,7 +155,10 @@ flash experiment.
 
 ## Known limitations
 
-- CI proves reproducibility and static safety checks, not a physical boot.
+- Earlier builds embedded different runner hostnames and produced differing
+  kernel hashes. After pinning the build identity, two independent runners
+  produced identical kernel bytes. Physical boot is pending.
+  [Reproducibility evidence in PR #17](https://github.com/fantuz/NSLU2-revival/pull/17).
 - This phase provides a kernel, not an initramfs or newly built USB root
   filesystem; userspace and network require the separately verified USB root.
 - The DT currently pins root to `/dev/sda1`; device ordering with hubs or
