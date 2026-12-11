@@ -1,6 +1,6 @@
 # NSLU2 3.3 V serial console
 
-**Status:** prepared procedure. No serial adapter has yet been connected to the owner's NSLU2. The current RAM boot experiments leave flash unchanged, but their LED and network observations cannot show where Linux stopped. A serial log should capture RedBoot, kernel USB discovery, root mounting, and early userspace on the next attempt.
+**Status:** receive-only capture has recorded OEM RedBoot, Linux 6.12.33, USB enumeration and RAM userspace on Unit A. Use Ethernet for commands and serial for boot evidence. Bidirectional input remained unreliable in the [recorded trial](../tests/ram-boot-2026-12-09.md). For the current two-file RAM procedure, see the [revival guide](revival-journey.md#reproduce-the-working-baseline).
 
 ## Hardware and J2 pinout
 
@@ -35,7 +35,7 @@ script -q -f -c 'picocom --baud 115200 --flow n --parity n --databits 8 --stopbi
 
 If opening the serial device is denied, run `script` with `sudo` for this session or grant the Linux user serial-device access. `script -f` flushes received output to the log as it arrives. The [picocom manual](https://manpages.debian.org/unstable/picocom/picocom.1.en.html) documents 115200 8N1 and no flow control; the [script manual](https://www.man7.org/linux/man-pages/man1/script.1.html) documents the capture flags. Exit picocom with **Ctrl-A, then Ctrl-X**. Keep the raw log outside the public repository until reviewing it for MAC addresses or other identifiers.
 
-## Repeat one RAM boot with a log
+## Capture the historical raw-kernel experiment
 
 1. Keep the original Debian USB device detached. Put only the selected expendable test key in the intended port while NSLU2 power is off.
 2. Start the serial capture, then power on the NSLU2. With the two-wire passive connection, use `scripts/catch-redboot.py` and Telnet as before to halt RedBoot. The serial terminal should print the RedBoot banner even before Linux starts.
@@ -43,4 +43,3 @@ If opening the serial device is denied, run `script` with `sudo` for this sessio
 4. Capture at least the RedBoot handoff, PCI/USB discovery, any `/dev/sda1` message, root-mount result, and the first userspace lines. Search the log for `pci`, `usb`, `sda`, `root`, `VFS`, `panic`, `Out of memory`, and `init` to locate the stall. Copy a redacted excerpt into a test log after the cause is understood.
 
 If no serial text appears at power-on, recheck the adapter device, 115200 8N1 settings, J2 orientation, and the passive TX-to-RX/GND wiring before changing boot images. A serial capture alone writes neither flash nor USB storage.
-

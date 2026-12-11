@@ -1,8 +1,10 @@
 # Combined USB and power-control hardware validation
 
-**Status:** ready for the first combined hardware run with the green,
-post-merge diagnostics-v4 artifact pinned below. Diagnostics v3 remains a
-historical fallback only; do not mix its sizes or checksums into this run.
+**Status: historical diagnostics-v4 pin.** The first diagnostics-v6 campaign
+uses a different artifact and RAM-suite v2 markers. Follow the
+[v6 campaign criteria](../docs/revival-journey.md#continue-to-the-diagnostics-v6-hardware-gate)
+after the [v6 plan pin](https://github.com/fantuz/NSLU2-revival/issues/48) is ready.
+The values and commands below are specific to the v4 reference procedure.
 
 The preceding run does not establish the block-device read-only state: the unit
 was shut down before `blockdev --getro` could be recorded. No `poweroff` command
