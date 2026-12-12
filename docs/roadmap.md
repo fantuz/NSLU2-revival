@@ -5,7 +5,7 @@ NSLU2, with a usable USB root and a documented route back to the original
 system. See the [revival journey](revival-journey.md) for reproduction and the
 [evidence ledger](progress.md) for observations.
 
-## Milestones as of December 11, 2026
+## Milestones as of December 12, 2026
 
 | Milestone | What is established | Evidence still needed |
 | --- | --- | --- |
@@ -18,15 +18,12 @@ system. See the [revival journey](revival-journey.md) for reproduction and the
 
 ## Immediate sequence
 
-1. [#48](https://github.com/fantuz/NSLU2-revival/issues/48) — generate the
-   v6 artifact-verified pin from
-   [post-merge run 48619553452](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452).
-   Validate names, versions, hashes, checksums, sizes and load ranges as a set.
-   Keep the historical v4 values associated with their own build.
-2. Run the v6 campaign on Unit A with one expendable key. Collect M2 login
-   evidence and the read-only part of M3 in the same boot, then test the front
-   Power button after collecting logs. Verify a real reboot in its own run.
-   [Campaign gate](revival-journey.md#continue-to-the-diagnostics-v6-hardware-gate).
+1. Verify the rebuilt diagnostics-v6 pair against the
+   [pinned hardware plan](../tests/combined-usb-power-control-hardware-plan.md).
+   Catch RedBoot with both USB ports empty and establish RAM userspace first.
+2. Run the read-only campaign on Unit A with the one approved spare key.
+   Collect the network, memory and USB evidence, then test the front Power
+   button. Verify a real reboot in a separate USB-free run.
 3. Use the [guarded handoff design](openwrt-switchroot-handoff.md) for the
    distinct writable-root test. The read-only v6 campaign establishes the
    media preflight before the writable artifact is promoted.

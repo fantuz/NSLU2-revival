@@ -88,13 +88,12 @@ the OpenWrt USB root is actually running.
 
 ## Continue to the diagnostics-v6 hardware gate
 
-The source for the planned test is [post-merge run 48619553452](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452),
-[artifact 16440736128](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452/artifacts/16440736128),
-at commit `bdb67fb128071f08ca94ae17bd36b6ce2883c2ce`. The artifact was built
-and checked in CI. The [combined plan](../tests/combined-usb-power-control-hardware-plan.md)
-still contains v4 values. [Issue #48](https://github.com/fantuz/NSLU2-revival/issues/48)
-tracks generation and verification of the v6 hardware pin. Use that pin before
-qualifying the v6 artifact.
+The [combined hardware plan](../tests/combined-usb-power-control-hardware-plan.md)
+pins the rebuilt diagnostics-v6 pair with RAM-only kernel boot arguments.
+The earlier green artifact retained the upstream writable USB-root fallback.
+The diagnostic now targets RAM even if the initramfs `/init` is unavailable.
+Catch RedBoot with both USB ports empty, then verify the running RAM root
+before attaching the approved spare for the campaign.
 
 The first run should provide three sets of evidence in one boot:
 
@@ -106,8 +105,10 @@ The first run should provide three sets of evidence in one boot:
    `/sbin/nslu2-test campaign --confirm-readonly` against the configured spare
    key. Require the same-boot reuse marker, verified disk and partition
    identity and read-only flags, topology and geometry, the bounded 8 MiB
-   read, `ro,noload` mount policy, all 24 rootfs hashes, unchanged write
-   counters, clean unmount, schema-4 handoff preflight and campaign PASS.
+   read with exact record counts, `ro,noload` mount policy, all 24 rootfs
+   hashes, unchanged write counters, clean unmount, schema-4 handoff preflight
+   and campaign PASS. Record the host-side kernel log through the final unmount
+   and compare memory after login, after unmount, and after a short idle.
    Save `/tmp/nslu2-ram-tests.log`, `/tmp/nslu2-ram-attestation`,
    `/tmp/nslu2-disk-tests.log` and `/tmp/nslu2-campaign-summary` while the
    unit is powered. Check both `blockdev --getro` results and the final mount table
@@ -115,7 +116,7 @@ The first run should provide three sets of evidence in one boot:
    the gate. Use the guarded helper for all target-side mounts.
 3. **Front Power button.** Once the media is unmounted and the reports saved,
    record the button request, shutdown and sync markers, and the physical
-   power-off state. Reboot needs a separate cold run because it ends the current
+   power-off state. Reboot needs a separate USB-free run because it ends the current
    RAM session. The [power-test follow-up](https://github.com/fantuz/NSLU2-revival/issues/47)
    tracks simulated dispatch checks and the reduced hardware matrix.
 
