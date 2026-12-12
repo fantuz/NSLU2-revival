@@ -26,6 +26,7 @@ KERNEL_SIZE = 3_141_155
 KERNEL_BASE = 0x01000000
 INITRAMFS_BASE = 0x01D00000
 REDBOOT_FREE_END = 0x01FF3000
+RAM_ONLY_BOOTARGS = "console=ttyS0,115200n8 root=/dev/ram ro rdinit=/init"
 XZ_MAGIC = b"\xfd7zXZ\x00"
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 EXPECTED_USB_SERIAL = "4C530599950804111501"
@@ -333,6 +334,7 @@ def validate_entries(entries):
         b"blockdev --getro /dev/sda",
         b"blockdev --getro /dev/sda1",
         b"NSLU2_USB_BLOCK_RO_OK",
+        b"NSLU2_USB_SERIAL_BOUND:",
         b"NSLU2_USB_TOPOLOGY",
         b"NSLU2_USB_PARTITION_MAP_OK",
         b"NSLU2_USB_GEOMETRY_OK",
@@ -356,6 +358,7 @@ def validate_entries(entries):
         b"NSLU2_USB_HANDOFF_READY: schema=4",
         b"NSLU2_USB_SPACE_OK",
         b"NSLU2_USB_ZERO_WRITES_OK",
+        b"NSLU2_USB_FINAL_KERNEL_ERRORS_OK",
         EXPECTED_USB_SERIAL.encode(), EXPECTED_LABEL.encode(), EXPECTED_UUID.encode(),
     )
     for marker in required:
@@ -367,7 +370,10 @@ def validate_entries(entries):
         if forbidden in helper:
             raise ValueError(f"Inspection helper contains forbidden operation: {forbidden!r}")
 
-    safe_dd = b"if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then"
+    safe_dd = (
+        b'if ! read_sample_output="$(dd if=/dev/sda1 of=/dev/null '
+        b'bs=65536 count=128 2>&1)"; then'
+    )
     dd_lines = []
     for raw_line in helper.splitlines():
         line = raw_line.strip()
@@ -380,6 +386,7 @@ def validate_entries(entries):
 
     marker_chain = (
         b"NSLU2_USB_ENUM_OK",
+        b"NSLU2_USB_SERIAL_BOUND",
         b"NSLU2_USB_TOPOLOGY",
         b"NSLU2_USB_PARTITION_MAP_OK",
         b"NSLU2_USB_GEOMETRY_OK",
@@ -402,6 +409,7 @@ def validate_entries(entries):
         b"NSLU2_USB_HASHES_OK",
         b"NSLU2_USB_SPACE_OK",
         b"NSLU2_USB_ZERO_WRITES_OK",
+        b"NSLU2_USB_FINAL_KERNEL_ERRORS_OK",
         b"NSLU2_USB_UNMOUNT_OK",
         b"NSLU2_USB_HANDOFF_READY",
         b"NSLU2_USB_INSPECTION_COMPLETE",
@@ -622,6 +630,16 @@ def main():
         if (poweroff_compatible != "gpio-poweroff" or
                 poweroff_gpios[-2:] != [8, 0] or poweroff_timeout_ms != 5000):
             raise ValueError("Appended DTB does not describe the NSLU2 GPIO 8 poweroff")
+        # Keep initial rootfs on ramfs and direct any missing-/init fallback
+        # to a RAM device, even if an expendable USB filesystem is present.
+        subprocess.run(["fdtput", "-t", "s", str(dtb_path), "/chosen",
+                        "bootargs", RAM_ONLY_BOOTARGS], check=True)
+        bootargs = subprocess.check_output(
+            ["fdtget", "-t", "s", str(dtb_path), "/chosen", "bootargs"],
+            text=True,
+        ).strip()
+        if bootargs != RAM_ONLY_BOOTARGS:
+            raise ValueError("DTB does not enforce RAM-only boot arguments")
         for property_name, value in (("linux,initrd-start", INITRAMFS_BASE),
                                      ("linux,initrd-end", initramfs_end)):
             subprocess.run(["fdtput", "-t", "x", str(dtb_path), "/chosen",
@@ -687,6 +705,7 @@ def main():
         },
         "appended_dtb": {
             "offset": patched_dtb_offset, "bytes": patched_dtb_size,
+            "bootargs": bootargs,
             "linux_initrd_start": INITRAMFS_BASE,
             "linux_initrd_end": initramfs_end,
         },
@@ -735,11 +754,12 @@ def main():
                 "mtd-write-policy", "rtc-metadata",
             ],
             "disk_coverage": [
-                "exact-media-and-partition-map", "usb-topology-and-geometry",
+                "exact-media-and-partition-map", "usb-device-serial-binding",
+                "usb-topology-and-geometry",
                 "block-read-only", "zero-write-counters",
                 "usb-link-and-read-timing", "8-mib-read-sample",
                 "ext4-ro-noload-policy",
-                "kernel-error-screen", "openwrt-readiness",
+                "kernel-error-screen", "final-kernel-error-screen", "openwrt-readiness",
                 "openwrt-abi-init-chain-and-service-prereqs",
                 "procd-ubus-netifd-dhcp-service-chain",
                 "kernel-package-and-pristine-firstboot-state",
@@ -762,6 +782,7 @@ def main():
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
         f"XZ stream: offset {xz_offset:#x}, end {xz_end:#x}, decompressed Image {uncompressed_size} bytes",
         f"Appended DTB: offset {patched_dtb_offset:#x}, size {patched_dtb_size} bytes",
+        f"Boot arguments: {bootargs}",
         f"CPIO load: {INITRAMFS_BASE:#010x}-{initramfs_end - 1:#010x} ({len(cpio)} bytes; {len(cpio):#010x})",
         f"CPIO diagnostic growth: baseline {DIAGNOSTIC_BASELINE_BYTES} bytes, delta {len(cpio) - DIAGNOSTIC_BASELINE_BYTES:+d}, budget {DIAGNOSTIC_BUDGET_BYTES} bytes, remaining {DIAGNOSTIC_BUDGET_BYTES - len(cpio)} bytes",
         f"Kernel load: {KERNEL_BASE:#010x}-{KERNEL_BASE + len(patched) - 1:#010x} ({len(patched)} bytes; {len(patched):#010x})",

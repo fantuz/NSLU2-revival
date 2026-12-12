@@ -10,6 +10,7 @@ on:
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
       - scripts/validate-diagnostic-suite.py
+      - scripts/validate-inspection-helper.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -22,6 +23,7 @@ on:
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
       - scripts/validate-diagnostic-suite.py
+      - scripts/validate-inspection-helper.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
@@ -119,20 +121,30 @@ jobs:
           "$native_busybox" sh -c 'ulimit -n' \
             | grep -Eq '^[0-9]+$'
 
-      - name: Exercise ext4 identity detection under QEMU
+      - name: Exercise ext4 identity and read counts with native BusyBox
         run: |
-          truncate -s 64M out/usb-inspection-rootfs/test-root.ext4
+          native_busybox=out/usb-inspection-rootfs/busybox-native-pty-test
+          fixture=out/usb-inspection-rootfs/test-root.ext4
+          truncate -s 64M "$fixture"
           mkfs.ext4 -q -F \
             -L NSLU2ROOT \
             -U 832aa223-f21c-49bc-aa9a-d960e51333be \
-            out/usb-inspection-rootfs/test-root.ext4
-          out/usb-inspection-rootfs/busybox-native-pty-test blkid \
-            out/usb-inspection-rootfs/test-root.ext4 \
+            "$fixture"
+          "$native_busybox" blkid "$fixture" \
             | tee out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'LABEL="NSLU2ROOT"' out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'UUID="832aa223-f21c-49bc-aa9a-d960e51333be"' \
             out/usb-inspection-rootfs/blkid-ext4.txt
           grep -Fq 'TYPE="ext4"' out/usb-inspection-rootfs/blkid-ext4.txt
+          full_sample="$("$native_busybox" dd if="$fixture" of=/dev/null \
+            bs=65536 count=128 2>&1)"
+          printf '%s\n' "$full_sample" | grep -Fxq '128+0 records in'
+          printf '%s\n' "$full_sample" | grep -Fxq '128+0 records out'
+          # A successful exit alone cannot distinguish early EOF from a full read.
+          short_sample="$("$native_busybox" dd if=/dev/null of=/dev/null \
+            bs=65536 count=128 2>&1)"
+          printf '%s\n' "$short_sample" | grep -Fxq '0+0 records in'
+          printf '%s\n' "$short_sample" | grep -Fxq '0+0 records out'
 
       - name: Validate guarded USB and safe power helpers
         run: |
@@ -381,9 +393,13 @@ jobs:
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_TOPOLOGY:' \
             "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_SERIAL_BOUND:' \
+            "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_GEOMETRY_OK:' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_ZERO_WRITES_OK:' \
+            "$testroot/sbin/inspect-usb-readonly"
+          grep -Fq 'NSLU2_USB_FINAL_KERNEL_ERRORS_OK' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_INSPECTION_COMPLETE' \
             "$testroot/sbin/inspect-usb-readonly"
@@ -618,8 +634,10 @@ jobs:
             inspect-usb-readonly
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' inspect-usb-readonly
           grep -Fq 'NSLU2_USB_TOPOLOGY:' inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_SERIAL_BOUND:' inspect-usb-readonly
           grep -Fq 'NSLU2_USB_GEOMETRY_OK:' inspect-usb-readonly
           grep -Fq 'NSLU2_USB_ZERO_WRITES_OK:' inspect-usb-readonly
+          grep -Fq 'NSLU2_USB_FINAL_KERNEL_ERRORS_OK' inspect-usb-readonly
           ! grep -Fq -- '--setrw' inspect-usb-readonly
           python3 ../../scripts/validate-inspection-helper.py \
             inspect-usb-readonly nslu2-expected-rootfs.sha256
@@ -632,10 +650,25 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
+          import subprocess
 
           data = json.loads(Path('manifest.json').read_text())
           cpio_size = Path('nslu2-usb-inspection-initramfs.cpio').stat().st_size
-          kernel_size = Path('nslu2-usb-inspection-kernel.bin').stat().st_size
+          packed_kernel = Path('nslu2-usb-inspection-kernel.bin').read_bytes()
+          kernel_size = len(packed_kernel)
+          dtb = data['appended_dtb']
+          assert 0 < dtb['offset'] < kernel_size
+          assert dtb['offset'] + dtb['bytes'] == kernel_size
+          dtb_path = Path('kernel-appended.dtb')
+          dtb_path.write_bytes(packed_kernel[dtb['offset']:])
+          bootargs = subprocess.check_output(
+              ['fdtget', '-t', 's', str(dtb_path), '/chosen', 'bootargs'],
+              text=True,
+          ).strip()
+          expected_bootargs = 'console=ttyS0,115200n8 root=/dev/ram ro rdinit=/init'
+          assert bootargs == expected_bootargs, bootargs
+          assert dtb['bootargs'] == bootargs
+          print(f'Packed RAM-only boot arguments: {bootargs}')
           baseline = 623460
           budget = 786432
           print(
@@ -696,11 +729,13 @@ jobs:
               ],
               'disk_coverage': [
                   'exact-media-and-partition-map',
+                  'usb-device-serial-binding',
                   'usb-topology-and-geometry', 'block-read-only',
                   'zero-write-counters',
                   'usb-link-and-read-timing', '8-mib-read-sample',
                   'ext4-ro-noload-policy',
-                  'kernel-error-screen', 'openwrt-readiness',
+                  'kernel-error-screen', 'final-kernel-error-screen',
+                  'openwrt-readiness',
                   'openwrt-abi-init-chain-and-service-prereqs',
                   'procd-ubus-netifd-dhcp-service-chain',
                   'kernel-package-and-pristine-firstboot-state',
@@ -718,4 +753,3 @@ jobs:
             out/usb-inspection-rootfs/
             out/usb-inspection-probe/
           if-no-files-found: error
-
