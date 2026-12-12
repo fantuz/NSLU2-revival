@@ -1,6 +1,9 @@
 # Hardware intake and original-media preservation
 
-**Status:** procedure only; the three units, power supplies, and inserted USB device have not been inspected by this project.
+**Status:** Unit A has partial RedBoot, serial, RAM-boot and network evidence. Its
+formal power and media inventory is incomplete, and Units B and C still need the
+full intake below. Keep observations linked to the physical unit that produced
+them rather than treating Unit A's results as fleet evidence.
 
 ## Power
 

@@ -197,6 +197,33 @@ and serial rather than inferring power state from a lost shell. Remove the
 spare after verified shutdown. If you took a host pre-run image hash,
 repeat that read-only measurement and require the same digest.
 
+## Optional second-port run
+
+After the first port passes, qualify the other connector on Unit A with the
+same pinned pair and the same expendable key. Label the physical ports
+`nearest the DC jack` and `farther from the DC jack`. Record any chassis
+labels alongside those descriptions.
+
+1. After Gate C proves power-off, remove the key. Start the second RAM boot
+   with both ports empty and repeat Gate A, including the payload checksums.
+2. Insert the same key into the other connector after the RAM root and
+   attestation are verified. Repeat Gate B and Gate C. The current helper
+   requires `sda` and `sda1`. If enumeration differs or the link resets,
+   stop and capture the logs and mount state.
+3. Save a separate record for each boot. Compare the physical port labels,
+   resolved USB paths and negotiated USB speed. USB device numbers can change
+   between boots.
+
+| Physical port | Boot ID and log | USB path and devpath | USB speed | Block RO, unchanged write counters and clean unmount | Result |
+| --- | --- | --- | --- | --- | --- |
+| Nearest the DC jack | | | | | |
+| Farther from the DC jack | | | | | |
+
+A pass on each boot qualifies both physical connectors individually.
+[Issue #46](https://github.com/fantuz/NSLU2-revival/issues/46) tracks switching
+ports within one boot. That needs serial-based device rediscovery, a fresh
+read-only guard and error reporting scoped to each insertion.
+
 ## Separate USB-free reboot check
 
 Make another checksum-verified RAM boot with both USB ports empty.
@@ -208,7 +235,8 @@ capture the corresponding action and observed hardware result.
 
 ## Result record
 
-Record unit/MAC and USB port, artifact identity and both RedBoot checks,
+Create one copy of the [combined hardware result template](combined-hardware-result-template.md)
+for each RAM boot. Record unit/MAC and USB port, artifact identity and both RedBoot checks,
 boot ID and command line, DHCP and token outcomes, the three memory
 snapshots and timed read, ordered USB markers and dmesg, old/new write
 counters, both read-only flags, final mount table, button and reboot

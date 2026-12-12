@@ -19,6 +19,12 @@ After services stop and the USB root is unmounted, the kernel's
 This profile is for a future persistent USB-root image. It changes no RedBoot
 or flash state and is not present in the small RAM network probe.
 
+The current [combined RAM diagnostic](../tests/combined-usb-power-control-hardware-plan.md)
+uses its own small button listener and shutdown wrapper to prove GPIO input,
+sync, clean diagnostic unmount and physical power cutoff. Passing that RAM test
+does not qualify the future OpenWrt `procd` and button-hotplug path described
+here. Both results must be recorded separately.
+
 ## Profile
 
 Append [`openwrt.config`](../profiles/graceful-power/openwrt.config) after the

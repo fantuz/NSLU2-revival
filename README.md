@@ -16,7 +16,7 @@
 
 A proof of concept for running a recent Linux kernel on an original Linksys NSLU2 (Intel IXP420, 32 MiB RAM, 8 MiB flash) with its root filesystem on USB. This repository records sources, repeatable procedures, firmware provenance, and observed results.
 
-Start with the [revival journey](docs/revival-journey.md) for the history, the working RAM boot procedure, and instructions for adapting it. The [evidence ledger](docs/progress.md) records results and the [roadmap](docs/roadmap.md) tracks the remaining tests.
+Start with the [revival journey](docs/revival-journey.md) for the history, the working RAM boot procedure, and instructions for adapting it. The [evidence ledger](docs/progress.md) records results and the [roadmap](docs/roadmap.md) tracks the remaining tests. The [outstanding work register](docs/outstanding-work.md) maps every open issue to a proposed improvement, dependency, artifact impact, and closure gate.
 
 ## Status — 2026-12-12
 
@@ -42,6 +42,8 @@ The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/kra
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
 - [First Linux RAM boot experiment](docs/first-linux-ram-boot.md): the original direct USB-root attempt and its setup.
 - [Combined hardware test plan](tests/combined-usb-power-control-hardware-plan.md): exact artifact, RedBoot checksums, RAM/network checks, guarded USB inspection and power acceptance.
+- [Combined hardware result template](tests/combined-hardware-result-template.md): one redacted record for artifact identity, RAM attestation, USB no-write evidence, memory snapshots and terminal power results.
+- [Outstanding work and issue plan](docs/outstanding-work.md): proposals, dependencies, artifact boundaries and closure evidence for every open issue.
 - [Guarded RAM-to-USB OpenWrt handoff design](docs/openwrt-switchroot-handoff.md): the separate two-boot architecture proposed only after the read-only gate passes; it is not yet implemented or authorized for hardware.
 - [Retired first USB inspection trial](tests/usb-inspection-hardware-2026-12-10.md): useful hardware evidence and why block-layer read-only protection is mandatory.
 - [Factory-MAC profile](docs/openwrt-factory-mac.md): preserve each unit's RedBoot identity when moving toward a durable OpenWrt root.
@@ -51,11 +53,13 @@ The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/kra
 - [Minimal USB userspace experiment](docs/mini-rootfs.md): a static BusyBox root filesystem for a fresh USB key.
 - [Freestanding init probe](mini-os/README.md): a 976-byte userspace marker for a serial USB-root test.
 - [Boot session template](tests/boot-session-template.md): record exact commands and observed results.
+- [Three-unit inventory template](tests/unit-inventory-template.md): keep Unit A, B and C hardware and recovery evidence separate.
+- [Tiny-appliance service profiles](docs/service-profiles.md): later native big-endian roles and their memory and soak gates.
 - [Firmware inventory](firmware/README.md): provenance requirements for images saved here later.
 
 ## Milestones
 
-1. Run the [pinned hardware plan](tests/combined-usb-power-control-hardware-plan.md) on Unit A. Prove the RAM/network baseline, read-only USB campaign and front-button power-off.
+1. Run the [pinned hardware plan](tests/combined-usb-power-control-hardware-plan.md) on Unit A. Prove the RAM/network baseline, read-only USB campaign and front-button power-off. After the first connector passes, optionally qualify the other connector in a separate RAM boot.
 2. Back up and check the expendable key on the Linux host, then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
 3. Perform one controlled writable `switch_root` trial and observe `procd` as PID 1, `/dev/sda1` as the root filesystem, home-router DHCP, the factory MAC, memory headroom, remote access, and a clean shutdown followed by a clean host-side filesystem check.
 4. Repeat the cold TFTP/handoff cycle before testing persistence or target-side power control.

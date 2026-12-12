@@ -125,8 +125,13 @@ label and UUID and to `sda`/`sda1`. To use your own expendable key, inspect
 its identity on the Linux host and follow the [USB preparation guide](openwrt-usb-root.md).
 Align the builder, packer and workflow's expected-media checks with your key
 and rebuild both boot files. Reformatting changes the UUID. After the first
-single-port pass, [issue #46](https://github.com/fantuz/NSLU2-revival/issues/46)
-tracks how to safely re-enumerate the same key in the other port in one boot.
+single-port pass, the combined plan can qualify the other physical connector
+with the same key in a separate RAM boot. That proves each connector
+independently without live removal. [Issue #46](https://github.com/fantuz/NSLU2-revival/issues/46)
+tracks the stricter one-boot remove-and-reinsert workflow with serial-based
+device rediscovery. The eventual writable OpenWrt-root handoff remains assigned
+to the connector nearest the DC jack until a separately reviewed design changes
+that choice.
 
 ## Rebuild or modify the experiment
 

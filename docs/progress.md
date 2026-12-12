@@ -46,6 +46,6 @@ PRs [#1](https://github.com/fantuz/NSLU2-revival/pull/1), [#6](https://github.co
 
 PR [#26](https://github.com/fantuz/NSLU2-revival/pull/26) carries the next common RAM artifact: fail-closed factory-MAC restoration before DHCP plus CRNG-gated token/listener startup. The first CRNG reader artifact is explicitly retired. Corrected run 48377739197 is green, independently verified, and hardware-accepted through CRNG readiness, listener startup, and authenticated shell. The sanitized acceptance record closes the PR #26 merge gate.
 
-PR [#50](https://github.com/fantuz/NSLU2-revival/pull/50) merged diagnostics v6 with the reviewed tree intact. The next test uses the rebuilt RAM-only pair listed in the hardware plan. [Pin tracking](https://github.com/fantuz/NSLU2-revival/issues/48).
+PR [#50](https://github.com/fantuz/NSLU2-revival/pull/50) merged diagnostics v6 with the reviewed tree intact. PR [#52](https://github.com/fantuz/NSLU2-revival/pull/52) rebuilt and manually pinned the RAM-only pair listed in the hardware plan. Automatic [pin generation and repinning](https://github.com/fantuz/NSLU2-revival/issues/48) remains open.
 
 No project procedure has written an experimental image to the NSLU2 flash. A successful CI build is never marked as a successful hardware boot in this ledger.
