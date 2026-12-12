@@ -6,7 +6,7 @@ import re
 import sys
 
 
-SAFE_DD = "if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then"
+SAFE_DD = 'if ! read_sample_output="$(dd if=/dev/sda1 of=/dev/null bs=65536 count=128 2>&1)"; then'
 SAFE_MOUNT = "mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb"
 EXPECTED_HASH_PATHS = (
     "bin/busybox",
@@ -36,6 +36,7 @@ EXPECTED_HASH_PATHS = (
 )
 MARKER_CHAIN = (
     "NSLU2_USB_ENUM_OK",
+    "NSLU2_USB_SERIAL_BOUND",
     "NSLU2_USB_TOPOLOGY",
     "NSLU2_USB_PARTITION_MAP_OK",
     "NSLU2_USB_GEOMETRY_OK",
@@ -58,6 +59,7 @@ MARKER_CHAIN = (
     "NSLU2_USB_HASHES_OK",
     "NSLU2_USB_SPACE_OK",
     "NSLU2_USB_ZERO_WRITES_OK",
+    "NSLU2_USB_FINAL_KERNEL_ERRORS_OK",
     "NSLU2_USB_UNMOUNT_OK",
     "NSLU2_USB_HANDOFF_READY",
     "NSLU2_USB_INSPECTION_COMPLETE",
@@ -135,12 +137,19 @@ def validate_helper(path):
     mount_policy_at = helper.index("NSLU2_USB_MOUNT_POLICY_OK")
     unmount_marker_at = helper.index("NSLU2_USB_UNMOUNT_OK")
     zero_writes_at = helper.index("NSLU2_USB_ZERO_WRITES_OK")
+    sample_ok_at = helper.index("NSLU2_USB_READ_SAMPLE_OK")
+    final_errors_at = helper.index("NSLU2_USB_FINAL_KERNEL_ERRORS_OK")
     if not (
-        block_marker_at < safe_dd_at < helper.index("NSLU2_USB_READ_SAMPLE_OK")
+        block_marker_at < safe_dd_at < sample_ok_at
         < mount_at < helper.index("NSLU2_USB_MOUNT_RO_OK")
-        < umount_at < zero_writes_at < unmount_marker_at
+        < umount_at < zero_writes_at < final_errors_at < unmount_marker_at
     ):
         fail("block read, mount, or unmount ordering is unsafe")
+    for records in ("128+0 records in", "128+0 records out"):
+        if f"grep -Fxq '{records}'" not in helper[safe_dd_at:sample_ok_at]:
+            fail(f"no complete sample assertion for {records}")
+    if "\nrequire_clean_kernel_log\n" not in helper[umount_at:final_errors_at]:
+        fail("no kernel error screen after unmount")
 
     for device, suffix in (("/dev/sda", r"(?![0-9])"), ("/dev/sda1", r"\b")):
         setro_pattern = re.compile(rf"blockdev --setro {re.escape(device)}{suffix}")
@@ -158,6 +167,10 @@ def validate_helper(path):
 
     required = (
         "expected exactly one partition: sda1",
+        'readlink -f /sys/class/block/sda/device',
+        'readlink -f "$usb_sysfs_path"',
+        '"$usb_device_path"/*)',
+        '[ "$partition_sectors" -ge 16384 ]',
         "norecovery mount option is missing",
         "orphan cleanup on readonly fs",
         "ucidef_set_interface_lan \"eth0\" \"dhcp\"",
@@ -189,7 +202,11 @@ def validate_helper(path):
         "page allocation failure",
         "uptime_start=",
         "stage=before-read",
+        "stage=after-read-before-mount",
         "stage=after-unmount",
+        "cached_kib=",
+        "sunreclaim_kib=",
+        "swap_total_kib=",
         'block_write_fingerprint /sys/class/block/sda',
         'block_write_fingerprint /sys/class/block/sda1',
         '/sys/class/block/sda/queue/logical_block_size',

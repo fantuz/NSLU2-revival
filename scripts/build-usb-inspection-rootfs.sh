@@ -464,6 +464,35 @@ block_write_fingerprint() {
   echo "$5:$7"
 }
 
+memory_snapshot() {
+  memory_available=unavailable
+  memory_cached=unavailable
+  memory_slab=unavailable
+  memory_sunreclaim=unavailable
+  memory_swap_total=unavailable
+  memory_swap_free=unavailable
+  sample_uptime=unavailable
+  read -r sample_uptime unused </proc/uptime || sample_uptime=unavailable
+  while read -r metric value unit; do
+    case "$metric" in
+      MemAvailable:) memory_available="$value" ;;
+      Cached:) memory_cached="$value" ;;
+      Slab:) memory_slab="$value" ;;
+      SUnreclaim:) memory_sunreclaim="$value" ;;
+      SwapTotal:) memory_swap_total="$value" ;;
+      SwapFree:) memory_swap_free="$value" ;;
+    esac
+  done </proc/meminfo
+  echo "NSLU2_USB_MEMORY: $1 available_kib=$memory_available uptime=$sample_uptime cached_kib=$memory_cached slab_kib=$memory_slab sunreclaim_kib=$memory_sunreclaim swap_total_kib=$memory_swap_total swap_free_kib=$memory_swap_free"
+}
+
+require_clean_kernel_log() {
+  if { dmesg 2>/dev/null || echo 'NSLU2_USB_DMESG_UNAVAILABLE'; } | grep -Eiq \
+      'NSLU2_USB_DMESG_UNAVAILABLE|orphan cleanup on readonly fs|USB disconnect|reset (low|full|high|super)-speed USB device|Buffer I/O error on dev sda|I/O error.*(dev )?sda|EXT4-fs (error|warning).*(sda1|device sda1)|oom-kill|Out of memory|Killed process|page allocation failure'; then
+    fail 'kernel log unavailable or reports a USB, ext4, block, or memory error'
+  fi
+}
+
 [ -b /dev/sda ] || fail '/dev/sda is not a block device'
 [ -b /dev/sda1 ] || fail '/dev/sda1 is not a block device'
 [ "$(cat /sys/class/block/sda/dev 2>/dev/null)" = 8:0 ] ||
@@ -510,7 +539,18 @@ for serial_file in /sys/bus/usb/devices/*/serial; do
   esac
 done
 [ "$serial_matches" = 1 ] || fail 'expected USB serial not present'
+block_device_path="$(readlink -f /sys/class/block/sda/device)" ||
+  fail 'cannot resolve sda sysfs device'
+usb_device_path="$(readlink -f "$usb_sysfs_path")" ||
+  fail 'cannot resolve the USB device with the expected serial'
+case "$block_device_path" in
+  "$usb_device_path"/*) ;;
+  *) fail 'sda is not descended from the USB device with the expected serial' ;;
+esac
+[ -d "$usb_device_path" ] && [ -d "$block_device_path" ] ||
+  fail 'resolved USB or block device is missing'
 echo 'NSLU2_USB_ENUM_OK'
+echo "NSLU2_USB_SERIAL_BOUND: block=$block_device_path usb=$usb_device_path"
 echo "NSLU2_USB_LINK: speed_mbps=$usb_link_speed"
 for numeric_value in "$usb_busnum" "$usb_devnum"; do
   case "$numeric_value" in
@@ -562,7 +602,7 @@ done
 [ "$logical_block_size" -gt 0 ] || fail 'logical block size is zero'
 [ "$physical_block_size" -gt 0 ] || fail 'physical block size is zero'
 [ "$partition_start" -gt 0 ] || fail 'partition start sector is zero'
-[ "$partition_sectors" -gt 0 ] || fail 'partition sector count is zero'
+[ "$partition_sectors" -ge 16384 ] || fail 'partition is smaller than the 8 MiB read sample'
 partition_end=$((partition_start + partition_sectors))
 [ "$partition_end" -le "$disk_sectors" ] ||
   fail 'partition extends past the selected disk'
@@ -603,17 +643,19 @@ blockdev --setro /dev/sda1 ||
   fail '/dev/sda1 block-layer read-only verification failed'
 echo 'NSLU2_USB_BLOCK_RO_OK'
 
-memory_before_read="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_before_read=unavailable
-echo "NSLU2_USB_MEMORY: stage=before-read available_kib=$memory_before_read"
+memory_snapshot stage=before-read
 read_uptime_start="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_start=unavailable
-if dd if=/dev/sda1 of=/dev/null bs=65536 count=128; then
-  read_uptime_end="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_end=unavailable
-  memory_after_read="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_after_read=unavailable
-  echo "NSLU2_USB_READ_SAMPLE_OK: bytes=8388608 uptime_start=$read_uptime_start uptime_end=$read_uptime_end"
-  echo "NSLU2_USB_MEMORY: stage=after-read-before-mount available_kib=$memory_after_read"
-else
+if ! read_sample_output="$(dd if=/dev/sda1 of=/dev/null bs=65536 count=128 2>&1)"; then
+  printf '%s\n' "$read_sample_output"
   fail '8 MiB block-read sample failed'
 fi
+read_uptime_end="$(cut -d ' ' -f 1 /proc/uptime 2>/dev/null)" || read_uptime_end=unavailable
+printf '%s\n' "$read_sample_output"
+printf '%s\n' "$read_sample_output" | grep -Fxq '128+0 records in' &&
+  printf '%s\n' "$read_sample_output" | grep -Fxq '128+0 records out' ||
+  fail 'incomplete 8 MiB block-read sample'
+echo "NSLU2_USB_READ_SAMPLE_OK: bytes=8388608 uptime_start=$read_uptime_start uptime_end=$read_uptime_end"
+memory_snapshot stage=after-read-before-mount
 
 mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb ||
   fail 'ro,noload mount failed'
@@ -641,10 +683,7 @@ if dmesg | grep -Fq 'orphan cleanup on readonly fs'; then
 fi
 echo 'NSLU2_USB_NO_ORPHAN_WRITE_OK'
 
-if dmesg | grep -Eiq \
-    'Buffer I/O error on dev sda|I/O error.*(dev )?sda|EXT4-fs (error|warning).*(sda1|device sda1)|Out of memory|Killed process|page allocation failure'; then
-  fail 'kernel reported a USB, block, or ext4 error for sda'
-fi
+require_clean_kernel_log
 echo 'NSLU2_USB_KERNEL_ERRORS_OK'
 
 for required in \
@@ -848,8 +887,9 @@ partition_write_after="$(block_write_fingerprint /sys/class/block/sda1)" ||
 [ "$partition_write_after" = "$partition_write_before" ] ||
   fail "partition write counters changed: before=$partition_write_before after=$partition_write_after"
 echo "NSLU2_USB_ZERO_WRITES_OK: disk_writes_sectors=$disk_write_after partition_writes_sectors=$partition_write_after"
-memory_after_unmount="$(grep '^MemAvailable:' /proc/meminfo 2>/dev/null | head -n 1 | tr -s ' ' | cut -d ' ' -f 2)" || memory_after_unmount=unavailable
-echo "NSLU2_USB_MEMORY: stage=after-unmount available_kib=$memory_after_unmount"
+memory_snapshot stage=after-unmount
+require_clean_kernel_log
+echo 'NSLU2_USB_FINAL_KERNEL_ERRORS_OK'
 trap - EXIT HUP INT TERM
 echo 'NSLU2_USB_UNMOUNT_OK'
 echo 'NSLU2_USB_HANDOFF_READY: schema=4 mode=readonly-preflight'
@@ -1048,4 +1088,3 @@ cat "$out/manifest.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' "$out/elf-header.txt"
 grep -E 'Class:|Data:|Machine:|Entry point address:' \
   "$out/nslu2-buttond-elf-header.txt"
-

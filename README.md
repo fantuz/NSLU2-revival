@@ -18,7 +18,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 
 Start with the [revival journey](docs/revival-journey.md) for the history, the working RAM boot procedure, and instructions for adapting it. The [evidence ledger](docs/progress.md) records results and the [roadmap](docs/roadmap.md) tracks the remaining tests.
 
-## Status — 2026-12-11
+## Status — 2026-12-12
 
 | Item | Evidence |
 | --- | --- |
@@ -26,7 +26,7 @@ Start with the [revival journey](docs/revival-journey.md) for the history, the w
 | Network recovery path | Unit A restored its factory MAC before DHCP, waited for CRNG readiness, and accepted an interactive BusyBox login on the router-assigned lease. The combined v6 run still needs a redacted record of both rejected and accepted token logins. [Corrected hardware trial](tests/network-probe-factory-mac-crng-hardware-2026-12-09.md). |
 | RedBoot and flash safety | [OEM RedBoot 1.92 is catchable over Ethernet](tests/redboot-first-session-2026-12-08.md), and the improved helper can retain an interactive console. No project test has written RedBoot, SysConf, Loader, Kernel, Ramdisk, the FIS directory, or any other flash region. |
 | Spare USB root | The exact published OpenWrt root archive is on an expendable ext4 key. Hardware has enumerated the key and read it, but the [first inspection candidate was retired](tests/usb-inspection-hardware-2026-12-10.md) after a manual read-only mount allowed ext4 orphan cleanup. The replacement procedure sets both disk and partition read-only at the block layer before mounting. |
-| Combined diagnostic | Diagnostics v6 is merged and [post-merge CI passed](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452). It adds a same-boot RAM attestation, a one-command campaign, USB topology and geometry, and before/after write counters around the existing read-only, 24-file OpenWrt handoff preflight. The physical RAM/USB/front-button run follows the [v6 artifact pin](https://github.com/fantuz/NSLU2-revival/issues/48). |
+| Combined diagnostic | The RAM-only diagnostics-v6 pair and its CI build are pinned in the [combined hardware test plan](tests/combined-usb-power-control-hardware-plan.md). The plan checks same-boot RAM attestation, exact USB identity and size, the 24-file OpenWrt preflight, unchanged write counters, and memory headroom. The physical test is pending. |
 | OpenWrt USB boot | Not yet claimed. The prepared USB root has not run as `/`, `procd` has not been observed as PID 1, and no writable `switch_root` test has been attempted. The guarded handoff is the next stage only after the combined read-only gate passes. |
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
@@ -41,7 +41,7 @@ The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/kra
 - [TFTP transfer to RAM](docs/tftp-boot.md): Debian/Ubuntu host setup, exact image checksum, and a transfer-only RedBoot test.
 - [Prepare the published OpenWrt USB root](docs/openwrt-usb-root.md): verify the archive and make one ext4 partition on a fresh key.
 - [First Linux RAM boot experiment](docs/first-linux-ram-boot.md): the original direct USB-root attempt and its setup.
-- [Hardware plan, v4 reference](tests/combined-usb-power-control-hardware-plan.md): the historical artifact pin and gate structure. See the [v6 campaign criteria](docs/revival-journey.md#continue-to-the-diagnostics-v6-hardware-gate) for the next run.
+- [Combined hardware test plan](tests/combined-usb-power-control-hardware-plan.md): exact artifact, RedBoot checksums, RAM/network checks, guarded USB inspection and power acceptance.
 - [Guarded RAM-to-USB OpenWrt handoff design](docs/openwrt-switchroot-handoff.md): the separate two-boot architecture proposed only after the read-only gate passes; it is not yet implemented or authorized for hardware.
 - [Retired first USB inspection trial](tests/usb-inspection-hardware-2026-12-10.md): useful hardware evidence and why block-layer read-only protection is mandatory.
 - [Factory-MAC profile](docs/openwrt-factory-mac.md): preserve each unit's RedBoot identity when moving toward a durable OpenWrt root.
@@ -55,7 +55,7 @@ The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/kra
 
 ## Milestones
 
-1. Generate the v6 plan pin from post-merge CI. On Unit A, run `/sbin/nslu2-test campaign --confirm-readonly`, capture both token-login outcomes, and prove the same-boot RAM attestation, block-layer read-only flags, zero-write counters, 24-file OpenWrt handoff chain, clean unmount and front-button power-off.
+1. Run the [pinned hardware plan](tests/combined-usb-power-control-hardware-plan.md) on Unit A. Prove the RAM/network baseline, read-only USB campaign and front-button power-off.
 2. Back up and check the expendable key on the Linux host, then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
 3. Perform one controlled writable `switch_root` trial and observe `procd` as PID 1, `/dev/sda1` as the root filesystem, home-router DHCP, the factory MAC, memory headroom, remote access, and a clean shutdown followed by a clean host-side filesystem check.
 4. Repeat the cold TFTP/handoff cycle before testing persistence or target-side power control.
