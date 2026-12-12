@@ -2,6 +2,10 @@
 
 **Status:** template only; no result has been recorded.
 
+Use the focused [combined hardware result template](combined-hardware-result-template.md)
+for the diagnostics-v6 RAM, USB and power campaign. This generic template remains
+useful for bootloader, kernel and early userspace experiments.
+
 ## Hardware and existing state
 
 - NSLU2 board revision / markings:
