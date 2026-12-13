@@ -217,13 +217,23 @@ def validate_component_policy(components: dict[str, Any]) -> None:
         raise ValueError("invalid component publication status")
     if not isinstance(blockers, list) or not isinstance(entries, list):
         raise ValueError("component ledger is incomplete")
-    blocked_entries = [
-        entry for entry in entries
-        if isinstance(entry, dict) and entry.get("publication") == "blocked"
-    ]
-    if status == "publishable" and (blockers or blocked_entries):
+    states = []
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"component {index} is not an object")
+        state = entry.get("publication")
+        if state not in {"ready", "blocked"}:
+            raise ValueError(
+                f"component {index} has unknown publication state: {state!r}"
+            )
+        states.append(state)
+    if status == "publishable" and (
+        blockers or any(state != "ready" for state in states)
+    ):
         raise ValueError("publishable ledger still has blockers")
-    if status == "blocked" and not (blockers or blocked_entries):
+    if status == "blocked" and not (
+        blockers or any(state == "blocked" for state in states)
+    ):
         raise ValueError("blocked ledger does not explain the block")
 
 
@@ -254,7 +264,7 @@ def release_members(
         "version": version,
         "repository": "https://github.com/fantuz/NSLU2-revival",
         "source_commit": source_commit,
-        "payload_source_commit":
+        "first_known_identical_payload_commit":
             "0cfa0f263b21d37cd8946bde88e731449d354498",
         "workflow_run_url": workflow_run_url,
         "classification": "RAM/TFTP only; never flash",

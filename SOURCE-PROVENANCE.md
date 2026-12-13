@@ -6,7 +6,7 @@ cleared for public binary redistribution.
 
 ## Current diagnostics-v6 identity
 
-The accepted RAM-only pair was produced from project payload commit
+The accepted RAM-only pair was first pinned at project payload commit
 0cfa0f263b21d37cd8946bde88e731449d354498 and reproduced by later main CI.
 
 | Payload | Bytes | SHA-256 | POSIX checksum |

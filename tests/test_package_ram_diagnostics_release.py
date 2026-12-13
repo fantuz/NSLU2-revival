@@ -57,8 +57,10 @@ class ReleasePackagerTest(unittest.TestCase):
 
     def _write_probe(self):
         payload_data = {
-            name: bytes((index % 251 for index in range(values["bytes"])))
-            for name, values in packager.PINNED.items()
+            "nslu2-usb-inspection-initramfs.cpio":
+                b"070701-test-initramfs-fixture\n",
+            "nslu2-usb-inspection-kernel.bin":
+                b"test-kernel-with-appended-dtb-fixture\n",
         }
         # Tests retain production pin sizes but substitute production hashes
         # temporarily so validation exercises every independent metadata path.
@@ -135,21 +137,28 @@ class ReleasePackagerTest(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
 
         with tarfile.open(first, mode="r:xz") as archive:
-            names = {
-                Path(member.name).name
-                for member in archive.getmembers()
-                if member.isfile()
-            }
-            full_names = {member.name for member in archive.getmembers()}
+            tar_members = archive.getmembers()
+        self.assertTrue(tar_members)
+        self.assertTrue(all(member.isfile() for member in tar_members))
+        prefixes = {member.name.split("/", 1)[0] for member in tar_members}
+        self.assertEqual(len(prefixes), 1)
+        prefix = prefixes.pop()
+        relative_names = [
+            member.name.removeprefix(prefix + "/")
+            for member in tar_members
+        ]
         expected = (
             set(packager.PROBE_MEMBERS)
             | set(packager.STATIC_MEMBERS)
             | {"BUILD-INFO.json", "RELEASE-MANIFEST.json"}
         )
-        self.assertEqual(names, {Path(name).name for name in expected})
-        self.assertFalse(any("busybox-native" in name for name in full_names))
-        self.assertFalse(any("test-root.ext4" in name for name in full_names))
-        self.assertFalse(any("token" in name for name in full_names))
+        self.assertEqual(len(relative_names), len(set(relative_names)))
+        self.assertEqual(set(relative_names), expected)
+        self.assertFalse(
+            any("busybox-native" in name for name in relative_names)
+        )
+        self.assertNotIn("test-root.ext4", relative_names)
+        self.assertFalse(any("token" in name for name in relative_names))
 
     def test_checksum_drift_is_rejected(self):
         path = self.probe / "sha256.txt"
@@ -185,6 +194,19 @@ class ReleasePackagerTest(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "still has blockers"):
             packager.validate_component_policy(ledger)
+
+    def test_unknown_component_state_is_rejected(self):
+        for state in (None, "pending", "reference"):
+            with self.subTest(state=state):
+                ledger = {
+                    "publication_status": "blocked",
+                    "blockers": [{"id": "fixture"}],
+                    "components": [{"publication": state}],
+                }
+                with self.assertRaisesRegex(
+                    ValueError, "unknown publication state"
+                ):
+                    packager.validate_component_policy(ledger)
 
 
 if __name__ == "__main__":

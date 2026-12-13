@@ -805,13 +805,6 @@ jobs:
           grep -Fq '"publication_status": "blocked"' \
             out/release-candidate/RELEASE-MANIFEST.json
 
-      - name: Save the curated release candidate
-        uses: actions/upload-artifact@v4
-        with:
-          name: nslu2-ram-diagnostics-v6-release-candidate
-          path: out/release-candidate/
-          if-no-files-found: error
-          retention-days: 90
       - name: Save the USB inspection build record and boot pair
         if: always()
         uses: actions/upload-artifact@v4
