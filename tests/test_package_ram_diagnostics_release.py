@@ -47,10 +47,20 @@ class ReleasePackagerTest(unittest.TestCase):
                     "schema": 1,
                     "publication_status": "blocked",
                     "blockers": [{"id": "fixture"}],
-                    "components": [{
-                        "name": "fixture",
-                        "publication": "blocked",
-                    }],
+                    "components": [
+                        {
+                            "name": name,
+                            "version": "fixture",
+                            "license": "GPL-2.0-only",
+                            "origin": "https://example.invalid/source",
+                            "binary_included": True,
+                            "source_status": "fixture",
+                            "publication": "blocked",
+                        }
+                        for name in sorted(
+                            packager.EXPECTED_COMPONENT_NAMES
+                        )
+                    ],
                 }))
             else:
                 path.write_text(f"fixture for {archive_name}\n")
@@ -186,11 +196,25 @@ class ReleasePackagerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             packager.validate_load_ranges(manifest)
 
+    def _component_entries(self, state="ready"):
+        return [
+            {
+                "name": name,
+                "version": "fixture",
+                "license": "GPL-2.0-only",
+                "origin": "https://example.invalid/source",
+                "binary_included": True,
+                "source_status": "fixture",
+                "publication": state,
+            }
+            for name in sorted(packager.EXPECTED_COMPONENT_NAMES)
+        ]
+
     def test_publishable_ledger_cannot_keep_blockers(self):
         ledger = {
             "publication_status": "publishable",
             "blockers": [{"id": "still-blocked"}],
-            "components": [],
+            "components": self._component_entries(),
         }
         with self.assertRaisesRegex(ValueError, "still has blockers"):
             packager.validate_component_policy(ledger)
@@ -198,15 +222,33 @@ class ReleasePackagerTest(unittest.TestCase):
     def test_unknown_component_state_is_rejected(self):
         for state in (None, "pending", "reference"):
             with self.subTest(state=state):
+                entries = self._component_entries()
+                entries[0]["publication"] = state
                 ledger = {
                     "publication_status": "blocked",
                     "blockers": [{"id": "fixture"}],
-                    "components": [{"publication": state}],
+                    "components": entries,
                 }
                 with self.assertRaisesRegex(
                     ValueError, "unknown publication state"
                 ):
                     packager.validate_component_policy(ledger)
+
+    def test_publishable_requires_complete_component_inventory(self):
+        with self.assertRaisesRegex(ValueError, "inventory is empty"):
+            packager.validate_component_policy({
+                "publication_status": "publishable",
+                "blockers": [],
+                "components": [],
+            })
+        entry = self._component_entries()[0]
+        del entry["license"]
+        with self.assertRaisesRegex(ValueError, "missing required fields"):
+            packager.validate_component_policy({
+                "publication_status": "blocked",
+                "blockers": [{"id": "fixture"}],
+                "components": [entry],
+            })
 
 
 if __name__ == "__main__":

@@ -57,6 +57,24 @@ STATIC_MEMBERS = {
     "components.json": "release/components.json",
 }
 
+EXPECTED_COMPONENT_NAMES = {
+    "NSLU2-revival original material",
+    "Linux kernel",
+    "BusyBox",
+    "musl",
+    "GCC runtime",
+    "Intel IXP4xx NPE-B firmware",
+}
+REQUIRED_COMPONENT_FIELDS = {
+    "name",
+    "version",
+    "license",
+    "origin",
+    "binary_included",
+    "source_status",
+    "publication",
+}
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -217,16 +235,42 @@ def validate_component_policy(components: dict[str, Any]) -> None:
         raise ValueError("invalid component publication status")
     if not isinstance(blockers, list) or not isinstance(entries, list):
         raise ValueError("component ledger is incomplete")
+    if not entries:
+        raise ValueError("component inventory is empty")
     states = []
+    names = []
     for index, entry in enumerate(entries):
         if not isinstance(entry, dict):
             raise ValueError(f"component {index} is not an object")
-        state = entry.get("publication")
+        missing = REQUIRED_COMPONENT_FIELDS - set(entry)
+        if missing:
+            raise ValueError(
+                f"component {index} is missing required fields: "
+                f"{sorted(missing)}"
+            )
+        for field in (
+            "name", "version", "license", "origin", "source_status"
+        ):
+            if not isinstance(entry[field], str) or not entry[field].strip():
+                raise ValueError(
+                    f"component {index} has invalid {field}: "
+                    f"{entry[field]!r}"
+                )
+        state = entry["publication"]
         if state not in {"ready", "blocked"}:
             raise ValueError(
                 f"component {index} has unknown publication state: {state!r}"
             )
+        names.append(entry["name"])
         states.append(state)
+    if len(names) != len(set(names)):
+        raise ValueError("component inventory contains duplicate names")
+    missing_names = EXPECTED_COMPONENT_NAMES - set(names)
+    if missing_names:
+        raise ValueError(
+            f"component inventory is missing expected entries: "
+            f"{sorted(missing_names)}"
+        )
     if status == "publishable" and (
         blockers or any(state != "ready" for state in states)
     ):
