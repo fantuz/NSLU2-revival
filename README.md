@@ -5,6 +5,7 @@
   <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml/badge.svg?branch=main" alt="RedBoot helper tests" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml/badge.svg?branch=main" alt="OpenWrt 6.18 baseline" height="20"></a>
   <br>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--only-blue.svg" alt="License: GPL-2.0-only" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/stargazers"><img src="https://img.shields.io/github/stars/fantuz/NSLU2-revival?style=flat" alt="GitHub stars" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/issues"><img src="https://img.shields.io/github/issues/fantuz/NSLU2-revival" alt="Open issues" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/commits/main"><img src="https://img.shields.io/github/last-commit/fantuz/NSLU2-revival/main" alt="Last commit on main" height="20"></a>
@@ -18,7 +19,7 @@ A proof of concept for running a recent Linux kernel on an original Linksys NSLU
 
 Start with the [revival journey](docs/revival-journey.md) for the history, the working RAM boot procedure, and instructions for adapting it. The [evidence ledger](docs/progress.md) records results and the [roadmap](docs/roadmap.md) tracks the remaining tests. The [outstanding work register](docs/outstanding-work.md) maps every open issue to a proposed improvement, dependency, artifact impact, and closure gate.
 
-## Status — 2026-12-12
+## Status — 2026-12-13
 
 | Item | Evidence |
 | --- | --- |
@@ -31,6 +32,26 @@ Start with the [revival journey](docs/revival-journey.md) for the history, the w
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
 The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/krad/linksys-nslu2/) remains the source of the matching kernel and USB root filesystem. This project has now independently proven the kernel and RAM userspace path on its own unit, but not yet the publisher's writable OpenWrt-root boot.
+
+## Release readiness
+
+Original NSLU2-revival code and documentation are licensed under
+[GPL-2.0-only](LICENSE). Third-party kernels, firmware, libraries, toolchains,
+and reference images retain their own licenses; see the
+[component notices](THIRD-PARTY-NOTICES.md) and
+[source-provenance ledger](SOURCE-PROVENANCE.md).
+
+The existing diagnostics build now feeds a deterministic, allowlisted release
+packager. It deliberately reports `publication_status: blocked` until the
+Linux 6.12.33 corresponding-source chain, remaining runtime notices, NPE-B
+byte identity, and the combined hardware gate are complete. CI artifacts are
+candidates, not public firmware releases.
+
+- [Read-first operator boundary](release/README-FIRST.md)
+- [Release checklist](RELEASE-CHECKLIST.md)
+- [Draft v0.1.0-alpha.1 notes](docs/releases/v0.1.0-alpha.1.md)
+- [Contribution policy](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
 
 ## Project files
 

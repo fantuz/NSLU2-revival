@@ -14,6 +14,18 @@ on:
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
+      - scripts/package-ram-diagnostics-release.py
+      - tests/test_package_ram_diagnostics_release.py
+      - release/**
+      - docs/releases/**
+      - LICENSE
+      - LICENSES/**
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SOURCE-PROVENANCE.md
+      - THIRD-PARTY-NOTICES.md
+      - RELEASE-CHECKLIST.md
+      - README.md
   pull_request:
     paths:
       - .github/workflows/build-usb-inspection-ram-probe.yml
@@ -27,6 +39,18 @@ on:
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
       - scripts/prepare-mini-os.sh
+      - scripts/package-ram-diagnostics-release.py
+      - tests/test_package_ram_diagnostics_release.py
+      - release/**
+      - docs/releases/**
+      - LICENSE
+      - LICENSES/**
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SOURCE-PROVENANCE.md
+      - THIRD-PARTY-NOTICES.md
+      - RELEASE-CHECKLIST.md
+      - README.md
   workflow_dispatch:
 
 permissions:
@@ -744,6 +768,50 @@ jobs:
           }
           PY
 
+      - name: Test deterministic release packaging
+        run: python3 -m unittest tests/test_package_ram_diagnostics_release.py
+
+      - name: Build the fail-closed curated release candidate
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="snapshot-${GITHUB_SHA::12}"
+          fi
+          run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          python3 scripts/package-ram-diagnostics-release.py \
+            --repo-root . \
+            --probe-dir out/usb-inspection-probe \
+            --check-only
+          python3 scripts/package-ram-diagnostics-release.py \
+            --repo-root . \
+            --probe-dir out/usb-inspection-probe \
+            --version "$version" \
+            --source-commit "$GITHUB_SHA" \
+            --workflow-run-url "$run_url" \
+            --out-dir out/release-candidate
+          python3 scripts/package-ram-diagnostics-release.py \
+            --repo-root . \
+            --probe-dir out/usb-inspection-probe \
+            --version "$version" \
+            --source-commit "$GITHUB_SHA" \
+            --workflow-run-url "$run_url" \
+            --out-dir out/release-candidate-rebuilt
+          cmp out/release-candidate/*.tar.xz \
+            out/release-candidate-rebuilt/*.tar.xz
+          cmp out/release-candidate/*.tar.xz.sha256 \
+            out/release-candidate-rebuilt/*.tar.xz.sha256
+          grep -Fq '"publication_status": "blocked"' \
+            out/release-candidate/RELEASE-MANIFEST.json
+
+      - name: Save the curated release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: nslu2-ram-diagnostics-v6-release-candidate
+          path: out/release-candidate/
+          if-no-files-found: error
+          retention-days: 90
       - name: Save the USB inspection build record and boot pair
         if: always()
         uses: actions/upload-artifact@v4
