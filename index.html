@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NSLU2 Revival · fantuz</title>
+<meta name="description" content="How a Linksys storage adapter with 32 MiB of RAM reached a modern Linux shell while keeping its original flash intact.">
+<style>
+:root{--ink:#1c1c1b;--paper:#f7f6f0;--line:#cac9c3;--sub:#50514d;--accent:#d1ee59}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:16px 'Helvetica Neue',Arial,sans-serif;margin:0}
+header,main,footer{width:min(90%,1240px);margin:auto}
+header,footer,.brand,.links{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:81px;border-bottom:1px solid;font-size:15px;font-weight:bold;letter-spacing:-.4px}
+.brand b{font-size:25px;letter-spacing:-1.5px}
+.brand span{font-weight:400;color:var(--sub)}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:3px solid #3347dd;outline-offset:4px}
+.hero{display:grid;grid-template-columns:1fr 1.1fr;align-items:center;gap:5%;padding:clamp(44px,5vw,80px) 0}
+.hero svg{display:block;border-radius:11px;width:100%;height:auto}
+.tag,small{font:600 12px/1.5 Consolas,'Courier New',monospace;letter-spacing:.065em;text-transform:uppercase}
+.tag:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:9px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(55px,6.1vw,84px);letter-spacing:-.068em;line-height:1.04;margin:14px 0 18px}
+h1 span{color:#87a90f}
+p{font-size:17px;line-height:1.55;letter-spacing:-.18px;color:var(--sub);max-width:66ch}
+.hero p{max-width:45ch;font-size:clamp(17px,1.55vw,21px);line-height:1.4;letter-spacing:-.4px}
+.cta{display:inline-block;background:var(--ink);color:var(--paper);padding:15px 23px;border-radius:32px;font-weight:600;font-size:15px;margin-top:26px}
+.cta:hover,.links a:hover{background:var(--accent);color:var(--ink);text-decoration:none}
+.journal,.end{border-top:1px solid var(--ink);display:grid;grid-template-columns:30% 1fr;gap:8%;padding:45px 0}
+h2{font-size:clamp(32px,3.4vw,48px);letter-spacing:-.056em;line-height:1.02}
+aside p{margin-top:20px;font-size:16px;max-width:33ch}
+article+article{border-top:1px solid var(--line);margin-top:32px;padding-top:32px}
+small{display:inline-block;padding:4px 9px;background:var(--accent);border-radius:4px}
+h3{font-size:clamp(24px,2.25vw,32px);letter-spacing:-.046em;line-height:1.12;margin:16px 0 10px}
+article a{font-size:15px;display:inline-block;font-weight:600;margin-top:15px;letter-spacing:-.2px}
+.links{justify-content:start;gap:8px;margin-top:18px}
+.links a{font-size:14px;padding:12px 16px;border:1px solid var(--line);border-radius:30px}
+footer{border-top:1px solid var(--line);padding:25px 0 45px;color:var(--sub);font-size:14px}
+@media(max-width:860px){.hero{grid-template-columns:1fr;gap:30px}.hero p{max-width:55ch}h1{font-size:clamp(42px,10vw,78px)}.journal,.end{grid-template-columns:1fr;gap:25px;padding:32px 0}aside p{max-width:60ch;margin-top:12px}header{height:65px;font-size:14px}.brand{gap:7px}.brand b{font-size:21px}.hero{padding:36px 0}p{font-size:16px}.cta{margin-top:20px}}
+@media(max-width:390px){.brand span{font-size:12px}header{gap:6px;font-size:13px}.tag{letter-spacing:0}}
+</style>
+</head>
+<body>
+<header><a class="brand" href="../"><b>← fantuz</b> <span>/ &nbsp; Browser Studio</span></a><a href="https://github.com/fantuz/NSLU2-revival">GitHub ↗</a></header>
+<main>
+<section class="hero">
+<div><div class="tag">Hardware journal  /  December 2026</div>
+<h1>NSLU2 Revival<span>.</span></h1>
+<p>How a Linksys storage adapter with 32 MiB of RAM reached a modern Linux shell while keeping its original flash intact.</p>
+<a class="cta" href="https://github.com/fantuz/NSLU2-revival/blob/main/docs/revival-journey.md">Read the lab notes &nbsp; ↗</a></div>
+<svg aria-hidden="true" viewBox="0 0 480 270"><rect width="480" height="270" fill="#d1ee59"/>
+<path d="M0 230 220 120 480 250V270H0Z" fill="#b8d541"/>
+<path d="M0 0 114 57V116L0 173M0 22 93 69V104L0 151M0 44 72 80V93L0 129M398 260 480 219M380 251 480 201M362 242 480 183" stroke="#161916" fill="none" stroke-width="2"/>
+<g transform="translate(5 -2)">
+<path d="M65 150 229 68 434 171 270 253Z" fill="#0002"/>
+<path d="M55 95 258 197V247L55 145Z" fill="#191a1e"/>
+<path d="M258 197 406 123V173L258 247Z" fill="#353535"/>
+<path d="M55 95 203 21 406 123 258 197Z" fill="#fffbeb"/>
+<g transform="matrix(1 .5 -1 .5 55 95)">
+<rect width="203" height="27" y="-148" fill="#2b40dd"/>
+<rect x="22" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="29" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="36" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="43" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="50" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="57" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="64" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="71" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="78" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="85" y="-96" width="3" height="66" rx="1.5" fill="#232329"/><rect x="92" y="-96" width="3" height="66" rx="1.5" fill="#232329"/>
+<rect x="115" y="-87" width="65" height="47" fill="#232329" rx="4"/>
+<text x="148" y="-58" font-size="16" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" fill="#fffbeb">NSLU2</text>
+</g>
+<g transform="matrix(1 .5 0 1 55 95)">
+<circle cx="26" cy="25" r="5" fill="#d1ee59"/><circle cx="44" cy="25" r="5" fill="#d1ee59"/><circle cx="62" cy="25" r="5" fill="#d1ee59"/><circle cx="80" cy="25" r="5" fill="#4e514c"/>
+<circle cx="167" cy="25" r="14" fill="#fffbeb"/>
+<path d="M167 15V25M162 19a8 8 0 1 0 10 0" stroke="#191a1e" stroke-width="3" fill="none"/>
+</g>
+<g transform="matrix(1 -.5 0 1 258 197)"><rect x="12" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="18" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="24" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="30" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="36" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="42" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="48" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="54" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="60" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="66" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="72" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="78" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="84" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="90" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="96" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="102" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="108" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="114" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="120" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="126" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="132" y="12" width="3" height="26" rx="1.5" fill="#080908"/></g>
+</g>
+<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="3" stitchTiles="stitch"/></filter><rect width="480" height="270" opacity=".17" filter="url(#grain)" style="mix-blend-mode:multiply"/></svg>
+</section>
+<section class="journal">
+<aside><h2>The journey</h2><p>Unit A · Intel IXP420, 32 MiB RAM, 8 MiB flash. Each RAM boot is temporary. Restarting brings back the original boot path.</p></aside>
+<div>
+<article>
+<small>8 Dec / Inventory</small><h3>The first three megabytes</h3>
+<p>The stock RedBoot 1.92 bootloader reported the memory layout. A transfer over Ethernet put a 3,141,155-byte kernel into RAM. Its checksum matched. The team now knew that the image had arrived intact. Would it run?</p>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/tftp-ram-transfer-2026-12-08.md">Transfer log ↗</a>
+</article>
+<article>
+<small>9 Dec / Timing</small><h3>A reply four seconds too late</h3>
+<p>The bootloader sometimes appeared silent. A packet capture showed a reply arriving after about 4.8 seconds, long after the one-second connection attempt had expired. Longer waits helped. Ethernet carried the commands while a receive-only serial connection recorded the boot.</p>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/redboot-catch-2026-12-09.md">Console investigation ↗</a>
+</article>
+<article>
+<small>9 Dec / Boot</small><h3>Linux 6.12.33 reaches a shell</h3>
+<p>Pairing the kernel with a matching initial filesystem brought up BusyBox on the original board. The serial log showed the NSLU2 device tree and the start of /init. About 23 MiB of RAM was usable. A marker in the log confirmed that userspace was running.</p>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/ram-boot-2026-12-09.md">First RAM boot ↗</a>
+</article>
+<article>
+<small>9–10 Dec / Network</small><h3>An interactive login</h3>
+<p>The network came up, but the first session failed because the system could not allocate a terminal. Fixing the terminal setup made a shell usable over Ethernet. A later run restored the factory MAC address before requesting a lease from the router.</p>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/network-probe-factory-mac-crng-hardware-2026-12-09.md">Network trial ↗</a>
+</article>
+<article>
+<small>10 Dec / USB</small><h3>What counts as read-only?</h3>
+<p>The spare USB key appeared, but a manual read-only mount triggered ext4 orphan cleanup. That invalidated the test. The replacement procedure protects both the device and its partition at the block level and checks that write counters stay unchanged.</p>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/usb-inspection-hardware-2026-12-10.md">USB inspection record ↗</a>
+</article>
+</div></section>
+<section class="end"><h2>The next boot</h2><div><p>As of 12 December 2026, the combined USB inspection and power-button test still awaited a hardware run. Booting OpenWrt with the USB key as the root filesystem remains a separate milestone. The project credits the independent 2025 OpenWrt work for the matching kernel and root image.</p>
+<div class="links"><a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/combined-usb-power-control-hardware-plan.md">Combined test plan ↗</a>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/docs/progress.md">Evidence ledger ↗</a>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/docs/sources.md">Upstream sources ↗</a>
+<a href="https://github.com/fantuz/NSLU2-revival/blob/main/docs/roadmap.md">Roadmap ↗</a></div>
+</div></section>
+</main>
+<footer><a href="../">← Browser Studio</a><a href="https://github.com/fantuz/NSLU2-revival">fantuz / NSLU2-revival ↗</a></footer>
+</body></html>
