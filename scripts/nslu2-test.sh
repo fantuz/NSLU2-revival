@@ -110,8 +110,8 @@ run_disk_body() {
     echo 'NSLU2_TEST_PASS: disk.guarded-helper'
   fi
 
-  disk_ro="$(blockdev --getro /dev/sda 2>/dev/null)" || disk_ro=unavailable
-  part_ro="$(blockdev --getro /dev/sda1 2>/dev/null)" || part_ro=unavailable
+  disk_ro="$(cat /sys/class/block/sda/ro 2>/dev/null)" || disk_ro=unavailable
+  part_ro="$(cat /sys/class/block/sda1/ro 2>/dev/null)" || part_ro=unavailable
   if [ "$disk_ro" = 1 ] && [ "$part_ro" = 1 ]; then
     echo 'NSLU2_TEST_PASS: disk.block-readonly disk=1 partition=1'
   else

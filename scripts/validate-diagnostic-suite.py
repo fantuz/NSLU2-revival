@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sys
 
+from usb_ro_policy import check_dispatcher_ro
 
 RAM_SECTIONS = (
     "ram.service-readiness", "ram.free", "ram.uptime", "ram.processes", "ram.ip-address",
@@ -111,8 +112,7 @@ def validate_dispatcher(dispatcher):
         fail("dispatcher must delegate RAM exactly once")
     if dispatcher.count("/sbin/inspect-usb-readonly") != 1:
         fail("dispatcher must delegate guarded disk inspection exactly once")
-    if dispatcher.count("blockdev --getro") != 2:
-        fail("dispatcher must verify both post-helper block RO flags")
+    check_dispatcher_ro(dispatcher)
     for forbidden in (
         "--setrw", "blockdev --setro", "mount -t", "umount ", "mkfs",
         "fsck", "/dev/mtd", "flash_erase", "nandwrite",
@@ -161,14 +161,10 @@ def validate_dispatcher(dispatcher):
     for literal in disk_required:
         if disk.count(literal) != 1:
             fail(f"disk dispatcher literal missing or duplicated: {literal}")
-    for device, suffix in (("/dev/sda", r"(?![0-9])"), ("/dev/sda1", r"\b")):
-        matches = re.findall(rf"blockdev --getro {re.escape(device)}{suffix}", disk)
-        if len(matches) != 1:
-            fail(f"disk dispatcher getro count is wrong for {device}")
     if not (
         disk.index("NSLU2_TEST_BEGIN: suite=disk")
         < disk.index("/sbin/inspect-usb-readonly")
-        < disk.index("blockdev --getro /dev/sda")
+        < disk.index("NSLU2_TEST_PASS: disk.block-readonly")
         < disk.index("NSLU2_TEST_RESULT: suite=disk status=PASS")
         < disk.index("NSLU2_TEST_COMPLETE: suite=disk")
         < disk.index("NSLU2_TEST_RESULT: suite=disk status=FAIL")

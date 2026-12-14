@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sys
 
+from usb_ro_policy import check_helper_ro
 
 SAFE_DD = 'if ! read_sample_output="$(dd if=/dev/sda1 of=/dev/null bs=65536 count=128 2>&1)"; then'
 SAFE_MOUNT = "mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb"
@@ -134,7 +135,6 @@ def validate_helper(path):
     mount_at = helper.index(SAFE_MOUNT)
     umount_at = helper.index("umount /mnt/usb")
     block_marker_at = helper.index("NSLU2_USB_BLOCK_RO_OK")
-    mount_policy_at = helper.index("NSLU2_USB_MOUNT_POLICY_OK")
     unmount_marker_at = helper.index("NSLU2_USB_UNMOUNT_OK")
     zero_writes_at = helper.index("NSLU2_USB_ZERO_WRITES_OK")
     sample_ok_at = helper.index("NSLU2_USB_READ_SAMPLE_OK")
@@ -151,19 +151,7 @@ def validate_helper(path):
     if "\nrequire_clean_kernel_log\n" not in helper[umount_at:final_errors_at]:
         fail("no kernel error screen after unmount")
 
-    for device, suffix in (("/dev/sda", r"(?![0-9])"), ("/dev/sda1", r"\b")):
-        setro_pattern = re.compile(rf"blockdev --setro {re.escape(device)}{suffix}")
-        setro_offsets = [match.start() for match in setro_pattern.finditer(helper)]
-        if len(setro_offsets) != 1 or setro_offsets[0] >= block_marker_at:
-            fail(f"wrong setro guard for {device}")
-        getro_pattern = re.compile(rf"blockdev --getro {re.escape(device)}{suffix}")
-        offsets = [match.start() for match in getro_pattern.finditer(helper)]
-        if not any(offset < block_marker_at for offset in offsets):
-            fail(f"no pre-read getro check for {device}")
-        if not any(mount_at < offset < mount_policy_at for offset in offsets):
-            fail(f"no post-mount getro check for {device}")
-        if not any(umount_at < offset < unmount_marker_at for offset in offsets):
-            fail(f"no post-unmount getro check for {device}")
+    check_helper_ro(helper)
 
     required = (
         "expected exactly one partition: sda1",

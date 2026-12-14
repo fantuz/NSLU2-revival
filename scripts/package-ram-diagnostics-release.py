@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Validate and package the frozen NSLU2 diagnostics-v6 release candidate."""
+"""Validate and package the frozen NSLU2 diagnostics-v7 release candidate."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-FAMILY = "nslu2-ram-diagnostics-v6"
+FAMILY = "nslu2-ram-diagnostics-v7"
 RAM_ONLY_BOOTARGS = "console=ttyS0,115200n8 root=/dev/ram ro rdinit=/init"
 KERNEL_BASE = 0x01000000
 INITRAMFS_BASE = 0x01D00000
@@ -22,14 +22,14 @@ REDBOOT_FREE_END = 0x01FF3000
 
 PINNED = {
     "nslu2-usb-inspection-initramfs.cpio": {
-        "bytes": 755172,
-        "sha256": "3b50824a3d083f2a57ae92ab58798643934d4d4d88497042ce2b5d0265df2f25",
-        "posix_cksum": 2089698460,
+        "bytes": 755596,
+        "sha256": "25a483527e9ce5a34522a339ed6490f6cd9da99fb9fd53d61d1cbf11cc7c6e3f",
+        "posix_cksum": 1247531511,
     },
     "nslu2-usb-inspection-kernel.bin": {
         "bytes": 3141227,
-        "sha256": "b792b6b1547e6038fa002bf608c8e4f6775f8b8cdf3821e720ca5a7d12e387a6",
-        "posix_cksum": 472531521,
+        "sha256": "0f77f169b4c7e331e4071b7c5f79b95bef1680a074d4459965fb32c172dfe467",
+        "posix_cksum": 1754742716,
     },
 }
 
@@ -183,8 +183,8 @@ def validate_probe(probe_dir: Path) -> dict[str, Any]:
     warning = str(manifest.get("warning", "")).lower()
     if "ram/tftp" not in warning or "never flash" not in warning:
         raise ValueError("manifest lacks the RAM/TFTP never-flash warning")
-    if manifest.get("diagnostics", {}).get("version") != 6:
-        raise ValueError("release family requires diagnostics version 6")
+    if manifest.get("diagnostics", {}).get("version") != 7:
+        raise ValueError("release family requires diagnostics version 7")
     if manifest.get("appended_dtb", {}).get("bootargs") != RAM_ONLY_BOOTARGS:
         raise ValueError("unsafe or unexpected boot arguments")
 
@@ -211,7 +211,7 @@ def validate_probe(probe_dir: Path) -> dict[str, Any]:
         }
         if observed != expected:
             raise ValueError(
-                f"{name} differs from the frozen diagnostics-v6 pin"
+                f"{name} differs from the frozen diagnostics-v7 pin"
             )
         if sha_lines[name] != observed["sha256"]:
             raise ValueError(f"{name} SHA-256 file mismatch")
@@ -228,6 +228,8 @@ def validate_probe(probe_dir: Path) -> dict[str, Any]:
 
 
 def validate_component_policy(components: dict[str, Any]) -> None:
+    if components.get("release_family") != FAMILY:
+        raise ValueError("component ledger does not match release family")
     status = components.get("publication_status")
     blockers = components.get("blockers")
     entries = components.get("components")
@@ -309,7 +311,7 @@ def release_members(
         "repository": "https://github.com/fantuz/NSLU2-revival",
         "source_commit": source_commit,
         "first_known_identical_payload_commit":
-            "0cfa0f263b21d37cd8946bde88e731449d354498",
+            "ed2ae553ca8483974503e1c6301ade3a82a29c2d",
         "workflow_run_url": workflow_run_url,
         "classification": "RAM/TFTP only; never flash",
         "publication_status": components["publication_status"],

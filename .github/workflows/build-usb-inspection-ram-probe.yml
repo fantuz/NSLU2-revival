@@ -10,6 +10,8 @@ on:
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
       - scripts/validate-diagnostic-suite.py
+      - scripts/usb_ro_policy.py
+      - tests/check_usb_ro.py
       - scripts/validate-inspection-helper.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
@@ -35,6 +37,8 @@ on:
       - scripts/nslu2-test-ram.sh
       - scripts/nslu2-test.sh
       - scripts/validate-diagnostic-suite.py
+      - scripts/usb_ro_policy.py
+      - tests/check_usb_ro.py
       - scripts/validate-inspection-helper.py
       - scripts/read-factory-mac.sh
       - scripts/wait-crng.sh
@@ -202,6 +206,8 @@ jobs:
             | tee out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
           grep -Fxq 'NSLU2_MTD_FLAGS_SELFTEST_OK' \
             out/usb-inspection-rootfs/mtd-flags-busybox-self-test.txt
+          python3 tests/check_usb_ro.py "$testroot/sbin" \
+            out/usb-inspection-rootfs/busybox-native-pty-test
           campaign_fixture="$testroot/tmp/campaign-fixture"
           mkdir -p "$campaign_fixture"
           fixture_boot_id=11111111-2222-4333-8444-555555555555
@@ -380,7 +386,9 @@ jobs:
 
           assert dispatcher.count('/sbin/nslu2-test-ram') == 1
           assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
-          assert dispatcher.count('blockdev --getro') == 2
+          assert 'blockdev' not in dispatcher
+          for name in ('sda', 'sda1'):
+              assert dispatcher.count(f'cat /sys/class/block/{name}/ro ') == 1
           assert 'disk --confirm-readonly' in dispatcher
           assert 'all --confirm-readonly' in dispatcher
           assert 'campaign --confirm-readonly' in dispatcher
@@ -409,10 +417,10 @@ jobs:
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'blockdev --setro /dev/sda1' \
             "$testroot/sbin/inspect-usb-readonly"
-          grep -Fq 'blockdev --getro /dev/sda' \
-            "$testroot/sbin/inspect-usb-readonly"
-          grep -Fq 'blockdev --getro /dev/sda1' \
-            "$testroot/sbin/inspect-usb-readonly"
+          for name in sda sda1; do
+            test "$(grep -Fc "cat /sys/class/block/$name/ro " \
+              "$testroot/sbin/inspect-usb-readonly")" -eq 3
+          done
           grep -Fq 'NSLU2_USB_BLOCK_RO_OK' \
             "$testroot/sbin/inspect-usb-readonly"
           grep -Fq 'NSLU2_USB_TOPOLOGY:' \
@@ -590,7 +598,9 @@ jobs:
               assert forbidden not in ram
           assert dispatcher.count('/sbin/nslu2-test-ram') == 1
           assert dispatcher.count('/sbin/inspect-usb-readonly') == 1
-          assert dispatcher.count('blockdev --getro') == 2
+          assert 'blockdev' not in dispatcher
+          for name in ('sda', 'sda1'):
+              assert dispatcher.count(f'cat /sys/class/block/{name}/ro ') == 1
           assert 'disk --confirm-readonly' in dispatcher
           assert 'all --confirm-readonly' in dispatcher
           assert 'campaign --confirm-readonly' in dispatcher
@@ -731,7 +741,7 @@ jobs:
           assert data['initramfs']['diagnostic_budget_remaining_bytes'] == \
               budget - cpio_size
           assert data['diagnostics'] == {
-              'version': 6,
+              'version': 7,
               'auto_run': '/sbin/nslu2-test-ram',
               'automatic_suites': ['ram'],
               'manual_dispatcher': '/sbin/nslu2-test',

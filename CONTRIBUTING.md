@@ -29,7 +29,7 @@ https://developercertificate.org/
   hardware identifiers in redacted form.
 - Keep RAM-only diagnostics, writable USB handoff work, and flash experiments
   in separate artifacts and pull requests.
-- Do not change the frozen diagnostics-v6 payload while its first combined
+- Do not change the frozen diagnostics-v7 payload while its first combined
   hardware campaign is pending.
 
 ## Third-party additions

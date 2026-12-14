@@ -45,6 +45,7 @@ class ReleasePackagerTest(unittest.TestCase):
             if source_name == "release/components.json":
                 path.write_text(json.dumps({
                     "schema": 1,
+                    "release_family": packager.FAMILY,
                     "publication_status": "blocked",
                     "blockers": [{"id": "fixture"}],
                     "components": [
@@ -109,7 +110,7 @@ class ReleasePackagerTest(unittest.TestCase):
                 "linux_initrd_end":
                     packager.INITRAMFS_BASE + cpio["bytes"],
             },
-            "diagnostics": {"version": 6},
+            "diagnostics": {"version": 7},
         }
         (self.probe / "manifest.json").write_text(json.dumps(manifest))
         (self.probe / "manifest.txt").write_text("fixture manifest\n")
@@ -170,6 +171,22 @@ class ReleasePackagerTest(unittest.TestCase):
         self.assertNotIn("test-root.ext4", relative_names)
         self.assertFalse(any("token" in name for name in relative_names))
 
+    def test_v6_probe_is_rejected(self):
+        path = self.probe / "manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["diagnostics"]["version"] = 6
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "diagnostics version 7"):
+            packager.validate_probe(self.probe)
+
+    def test_v6_component_ledger_is_rejected(self):
+        path = self.repo / "release/components.json"
+        ledger = json.loads(path.read_text())
+        ledger["release_family"] = "nslu2-ram-diagnostics-v6"
+        path.write_text(json.dumps(ledger))
+        with self.assertRaisesRegex(ValueError, "release family"):
+            self._build("stale-ledger")
+
     def test_checksum_drift_is_rejected(self):
         path = self.probe / "sha256.txt"
         text = path.read_text()
@@ -212,6 +229,7 @@ class ReleasePackagerTest(unittest.TestCase):
 
     def test_publishable_ledger_cannot_keep_blockers(self):
         ledger = {
+            "release_family": packager.FAMILY,
             "publication_status": "publishable",
             "blockers": [{"id": "still-blocked"}],
             "components": self._component_entries(),
@@ -225,6 +243,7 @@ class ReleasePackagerTest(unittest.TestCase):
                 entries = self._component_entries()
                 entries[0]["publication"] = state
                 ledger = {
+                    "release_family": packager.FAMILY,
                     "publication_status": "blocked",
                     "blockers": [{"id": "fixture"}],
                     "components": entries,
@@ -237,6 +256,7 @@ class ReleasePackagerTest(unittest.TestCase):
     def test_publishable_requires_complete_component_inventory(self):
         with self.assertRaisesRegex(ValueError, "inventory is empty"):
             packager.validate_component_policy({
+                "release_family": packager.FAMILY,
                 "publication_status": "publishable",
                 "blockers": [],
                 "components": [],
@@ -245,6 +265,7 @@ class ReleasePackagerTest(unittest.TestCase):
         del entry["license"]
         with self.assertRaisesRegex(ValueError, "missing required fields"):
             packager.validate_component_policy({
+                "release_family": packager.FAMILY,
                 "publication_status": "blocked",
                 "blockers": [{"id": "fixture"}],
                 "components": [entry],

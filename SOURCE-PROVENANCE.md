@@ -4,15 +4,20 @@
 This ledger separates reproducible build inputs from material that is not yet
 cleared for public binary redistribution.
 
-## Current diagnostics-v6 identity
+## Current diagnostics-v7 identity
 
-The accepted RAM-only pair was first pinned at project payload commit
-0cfa0f263b21d37cd8946bde88e731449d354498 and reproduced by later main CI.
+The RAM-only v7 pair was built from commit
+`ed2ae553ca8483974503e1c6301ade3a82a29c2d` in
+[run 49415778599](https://github.com/fantuz/NSLU2-revival/actions/runs/49415778599)
+and reproduced in [run 49416715424](https://github.com/fantuz/NSLU2-revival/actions/runs/49416715424).
+The v6 failure and temporary retry are recorded in the
+[Unit A report](tests/unit-a-ram-usb-power-2026-12-15.md).
+The unmodified v7 pair still requires hardware qualification.
 
 | Payload | Bytes | SHA-256 | POSIX checksum |
 | --- | ---: | --- | --- |
-| nslu2-usb-inspection-initramfs.cpio | 755172 | 3b50824a3d083f2a57ae92ab58798643934d4d4d88497042ce2b5d0265df2f25 | 2089698460 755172 |
-| nslu2-usb-inspection-kernel.bin | 3141227 | b792b6b1547e6038fa002bf608c8e4f6775f8b8cdf3821e720ca5a7d12e387a6 | 472531521 3141227 |
+| nslu2-usb-inspection-initramfs.cpio | 755596 | 25a483527e9ce5a34522a339ed6490f6cd9da99fb9fd53d61d1cbf11cc7c6e3f | 1247531511 755596 |
+| nslu2-usb-inspection-kernel.bin | 3141227 | 0f77f169b4c7e331e4071b7c5f79b95bef1680a074d4459965fb32c172dfe467 | 1754742716 3141227 |
 
 Boot arguments:
 
@@ -45,7 +50,7 @@ scripts/make-usb-inspection-ram-probe.py.
    project-built GPL executable.
 3. Record the exact musl revision and audit linked compiler runtime objects.
 4. Verify NPE-B byte identity against linux-firmware and ship Intel's notice.
-5. Complete the diagnostics-v6 Gate A/B/C hardware record without publishing
+5. Complete the diagnostics-v7 Gate A/B/C hardware record without publishing
    the one-boot login token.
 6. Rebuild from the release tag and require byte-identical payload hashes.
 

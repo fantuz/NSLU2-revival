@@ -21,9 +21,11 @@ or flash state and is not present in the small RAM network probe.
 
 The current [combined RAM diagnostic](../tests/combined-usb-power-control-hardware-plan.md)
 uses its own small button listener and shutdown wrapper to prove GPIO input,
-sync, clean diagnostic unmount and physical power cutoff. Passing that RAM test
-does not qualify the future OpenWrt `procd` and button-hotplug path described
-here. Both results must be recorded separately.
+sync, clean diagnostic unmount and physical power cutoff.
+[Unit A passed the front-button test](../tests/unit-a-ram-usb-power-2026-12-15.md)
+on December 15 after the guarded USB inspection had unmounted the key.
+The operator observed all LEDs off. The OpenWrt `procd` and button-hotplug
+path described here still requires separate validation.
 
 ## Profile
 

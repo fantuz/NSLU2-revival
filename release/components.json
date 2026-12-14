@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release_family": "nslu2-ram-diagnostics-v6",
+  "release_family": "nslu2-ram-diagnostics-v7",
   "publication_status": "blocked",
   "blockers": [
     {
@@ -24,7 +24,7 @@
       "detail": "Embedded NPE-B must be compared with authoritative linux-firmware and shipped with Intel's notice."
     },
     {
-      "id": "diagnostics-v6-hardware-gates",
+      "id": "diagnostics-v7-hardware-gates",
       "issue": 11,
       "detail": "The combined Gate A/B/C and USB-free reboot record is pending."
     }
