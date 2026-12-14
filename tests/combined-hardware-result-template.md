@@ -65,7 +65,7 @@ the raw disk log as well.
 - Resolved USB sysfs path, devpath and negotiated speed:
 - Partition start, size and whole-disk geometry:
 - Pre-run disk and partition `stat` lines:
-- Pre-run disk/partition read-only flags:
+- Pre-run sysfs flags (`/sys/class/block/sda/ro`, `/sys/class/block/sda1/ro`):
 - No target mount before campaign: PASS / FAIL
 - Campaign command: `/sbin/nslu2-test campaign --confirm-readonly`
 
@@ -83,7 +83,7 @@ the raw disk log as well.
 | Schema-4 handoff marker and campaign PASS | | |
 
 - Post-run disk and partition `stat` lines:
-- Post-run disk/partition read-only flags:
+- Post-run sysfs flags (require `1` for both the disk and partition):
 - Timed read result:
 - Final `dmesg` capture:
 - Gate B result and first failed marker, if any:

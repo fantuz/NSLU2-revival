@@ -1,8 +1,15 @@
 # Combined RAM, USB and power-control hardware validation
 
-This run qualifies the RAM-only diagnostics-v6 pair on Unit A, then inspects
+Use this plan to qualify **unmodified diagnostics v7** on Unit A. The
+[December 15 hardware record](unit-a-ram-usb-power-2026-12-15.md) preserves
+the original v6 readback failure, the successful temporary sysfs retry
+and the confirmed front-button power-off. Repeat all gates on v7 without
+patching the live RAM filesystem. Never mix a v6 kernel and a v7 CPIO.
+The appended device tree encodes the end of its matching initramfs.
+
+The run starts with both USB ports empty, then inspects
 one expendable OpenWrt key and tests the front Power button. Record each gate
-as PASS, FAIL or INCONCLUSIVE. The earlier result lacked the post-unmount
+as PASS, FAIL or INCONCLUSIVE. The v4 result lacked the post-unmount
 block-device flags and power evidence. Details remain in the
 [historical v4 plan](https://github.com/fantuz/NSLU2-revival/blob/8810b3b3270698802f6869cd01a0562d99922a24/tests/combined-usb-power-control-hardware-plan.md)
 and the [retired hardware record](usb-inspection-hardware-2026-12-10.md).
@@ -12,20 +19,20 @@ and the [retired hardware record](usb-inspection-hardware-2026-12-10.md).
 <!-- BEGIN RAM-ONLY ARTIFACT PIN -->
 | Field | Required value |
 | --- | --- |
-| Green CI run and artifact | [Run 48924348827](https://github.com/fantuz/NSLU2-revival/actions/runs/48924348827), [artifact 16593444969](https://github.com/fantuz/NSLU2-revival/actions/runs/48924348827/artifacts/16593444969) |
-| Artifact ZIP length and SHA-256 | 5146287 bytes, `8e0ba74d4971dba6d39d419f18d7b5cf63ea5864c10d2cc21090c6d5a90ebb50` |
-| Artifact expires | 2027-03-12 03:18:43 UTC |
-| Build source commit | `0cfa0f263b21d37cd8946bde88e731449d354498` |
-| CPIO SHA-256 and POSIX checksum | `3b50824a3d083f2a57ae92ab58798643934d4d4d88497042ce2b5d0265df2f25`, `2089698460 755172` |
-| CPIO length, inclusive load range and unused build allowance | `0x000b85e4` bytes, `0x01d00000–0x01db85e3`, 31260 bytes |
-| Kernel SHA-256 and POSIX checksum | `b792b6b1547e6038fa002bf608c8e4f6775f8b8cdf3821e720ca5a7d12e387a6`, `472531521 3141227` |
+| Green CI run and artifact | [Run 49415778599](https://github.com/fantuz/NSLU2-revival/actions/runs/49415778599), [artifact 16818699037](https://github.com/fantuz/NSLU2-revival/actions/runs/49415778599/artifacts/16818699037) |
+| Artifact ZIP length and SHA-256 | 5146665 bytes, `e6e505c3989338ed2e3baef20ffe1d01871710d886159cf219bdc4ad169859bb` |
+| Artifact expires | 2027-03-14 23:06:06 UTC |
+| Build source commit | `ed2ae553ca8483974503e1c6301ade3a82a29c2d` |
+| CPIO SHA-256 and POSIX checksum | `25a483527e9ce5a34522a339ed6490f6cd9da99fb9fd53d61d1cbf11cc7c6e3f`, `1247531511 755596` |
+| CPIO length, inclusive load range and unused build allowance | `0x000b878c` bytes, `0x01d00000–0x01db878b`, 30836 bytes |
+| Kernel SHA-256 and POSIX checksum | `0f77f169b4c7e331e4071b7c5f79b95bef1680a074d4459965fb32c172dfe467`, `1754742716 3141227` |
 | Kernel length and inclusive load range | `0x002fee6b` bytes, `0x01000000–0x012fee6a` |
 | Diagnostic kernel command line | `console=ttyS0,115200n8 root=/dev/ram ro rdinit=/init` |
 <!-- END RAM-ONLY ARTIFACT PIN -->
 
 Confirm the ZIP length and SHA-256 against this pin before extracting it. In
 the extracted `usb-inspection-probe` directory, check `manifest.json` for
-diagnostics version 6, the exact media identity below, and the pinned payload
+diagnostics version 7, the expected media identity, and the pinned payload
 lengths and load addresses. Check `sha256.txt` and compare both host `cksum`
 outputs with `posix-cksum.txt` and the pin:
 
@@ -44,8 +51,10 @@ payloads and checksums in this plan for the diagnostic boot.
 1. On a Linux host with automount disabled, inspect one expendable 8 GB
    SanDisk Cruzer. Use `lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,SERIAL,MOUNTPOINTS`
    and `blkid` to record one disk and one unmounted ext4 partition. Require
-   serial `4C530599950804111501`, label `NSLU2ROOT`, UUID
-   `832aa223-f21c-49bc-aa9a-d960e51333be`, and a partition larger than 8 MiB.
+   the exact `expected_usb.serial`, `expected_usb.label` and
+   `expected_usb.uuid` in the verified `manifest.json`, and a partition
+   larger than 8 MiB. Use only the approved spare. Never copy the observed
+   identity into the expected fields to make a different key pass.
    A different UUID calls for investigation. Keep the original Debian key
    detached throughout. For independent media evidence, take the same
    whole-device SHA-256 on the host before and after the run, with automount
@@ -63,13 +72,13 @@ payloads and checksums in this plan for the diagnostic boot.
 
    ```text
    load -r -b 0x01d00000 -h 192.168.0.2 nslu2-usb-inspection-initramfs.cpio
-   cksum -b 0x01d00000 -l 0x000b85e4
+   cksum -b 0x01d00000 -l 0x000b878c
    load -r -b 0x01000000 -h 192.168.0.2 nslu2-usb-inspection-kernel.bin
    cksum -b 0x01000000 -l 0x002fee6b
    ```
 
-   Require `2089698460 755172` and
-   `472531521 3141227`, then run `exec 0x01000000`.
+   Require `1247531511 755596` and
+   `1754742716 3141227`, then run `exec 0x01000000`.
 4. Capture the serial kernel command line, boot-time `Memory:` line,
    button backend and `NSLU2_BUTTON_ARMED`. Require the factory MAC to
    match RedBoot and observe `NSLU2_NET_DHCP_BOUND` followed by
@@ -116,17 +125,24 @@ baseline and leave swap, services and stress workloads for later runs.
 After Gate A, insert only the checked key into one recorded USB port. Keep it
 in that port until physical power-off. Record enumeration as `sda` and `sda1`.
 Before invoking the guard, confirm the detected serial belongs to the USB
-device that backs `sda`:
+device that backs `sda`. At the prompt, enter the expected serial from the
+verified build manifest. Keep device identifiers and transcripts private.
 
 ```sh
-for serial_file in /sys/bus/usb/devices/*/serial; do
-    [ -f "$serial_file" ] || continue
-    [ "$(cat "$serial_file")" = 4C530599950804111501 ] || continue
-    readlink -f "${serial_file%/serial}"
-done
-readlink -f /sys/class/block/sda/device
-cat /sys/class/block/sda/stat /sys/class/block/sda1/stat
-cat /proc/mounts
+(
+    echo 'Enter expected_usb.serial from the verified manifest'
+    IFS= read -r expected_serial || exit 1
+    [ -n "$expected_serial" ] || exit 1
+    for serial_file in /sys/bus/usb/devices/*/serial; do
+        [ -f "$serial_file" ] || continue
+        [ "$(cat "$serial_file")" = "$expected_serial" ] || continue
+        readlink -f "${serial_file%/serial}"
+    done
+    readlink -f /sys/class/block/sda/device
+    cat /sys/class/block/sda/ro /sys/class/block/sda1/ro
+    cat /sys/class/block/sda/stat /sys/class/block/sda1/stat
+    cat /proc/mounts
+)
 ```
 
 Require one matching USB directory and an `sda` device path underneath that
@@ -155,12 +171,18 @@ log while it runs. Require the following evidence:
 After completion, take the second memory snapshot and capture:
 
 ```sh
-blockdev --getro /dev/sda
-blockdev --getro /dev/sda1
+cat /sys/class/block/sda/ro
+cat /sys/class/block/sda1/ro
 cat /sys/class/block/sda/stat /sys/class/block/sda1/stat
 cat /proc/mounts
 dmesg
 ```
+
+The helper still sets both block devices read-only with `blockdev --setro`.
+It reads both sysfs flags before the sample, after mount and after unmount.
+The dispatcher checks both again. A failed read or any value other than
+`1` fails the check. Do not substitute the v6 BusyBox readback or use a
+manual mount to work around a failure.
 
 Require both read-only results to be `1`, identical write counters to the
 pre-campaign reading and an empty USB mount state. Review serial and the final
@@ -236,9 +258,10 @@ capture the corresponding action and observed hardware result.
 ## Result record
 
 Create one copy of the [combined hardware result template](combined-hardware-result-template.md)
-for each RAM boot. Record unit/MAC and USB port, artifact identity and both RedBoot checks,
+for each RAM boot. In the private copy, record unit/MAC and USB port, artifact identity and both RedBoot checks,
 boot ID and command line, DHCP and token outcomes, the three memory
 snapshots and timed read, ordered USB markers and dmesg, old/new write
 counters, both read-only flags, final mount table, button and reboot
 results, and the locations of the redacted logs. This gate prepares the
 later [guarded USB-root handoff](../docs/openwrt-switchroot-handoff.md).
+Publish only the sanitized outcomes. Keep the device details and raw logs local.

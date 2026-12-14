@@ -4,9 +4,10 @@ This guide follows the project from the stock Linksys bootloader to a modern Lin
 shell and explains how to reproduce each checkpoint. The work targets the original
 IXP4xx Linksys NSLU2 with 32 MiB of RAM and 8 MiB of flash. Unit A has booted Linux
 6.12.33 and reached an ARMv5TE big-endian BusyBox shell in RAM. It has also used
-its factory MAC to obtain a router lease and accept a diagnostic login. The next
-hardware gate is the diagnostics-v6 read-only USB campaign and front-button
-power-off. A repeatable OpenWrt boot with the USB filesystem as `/` is still ahead.
+its factory MAC to obtain a router lease and accept a diagnostic login. The
+first combined run proved physical power-off and identified a readback problem
+during USB inspection. The next test repeats the whole run with diagnostics v7.
+A repeatable OpenWrt boot with the USB filesystem as `/` is still ahead.
 
 See the [evidence ledger](progress.md) for recorded results, the [roadmap](roadmap.md)
 for acceptance criteria, and the [live PR list](https://github.com/fantuz/NSLU2-revival/pulls)
@@ -22,7 +23,8 @@ for integration status.
 | December 9 · Linux runs in RAM | A matched kernel/initramfs pair and explicit `exec 0x01000000` reached Linux 6.12.33, the NSLU2 device tree and BusyBox `/init`. A ready marker separated userspace startup from unreliable interactive serial input. USB could enumerate after the RAM shell was already running. | [RAM boot and follow-ups](../tests/ram-boot-2026-12-09.md) |
 | December 9–10 · Ethernet becomes the control channel | Including NPE-B firmware enabled the Ethernet path. With IP and TCP reachable, the first diagnostic login still failed with `telnetd: can't find free pty`. A corrected devpts mount, PTMX link and BusyBox configuration enabled a usable shell. The next build restored the factory MAC before DHCP and waited for the kernel random generator (CRNG) before creating the token. Switching the entropy check to a bulk procfs read fixed a false fatal on real hardware. | [Initial network acceptance](../tests/network-probe-hardware-acceptance-2026-12-09.md), [corrected factory-MAC/CRNG trial](../tests/network-probe-factory-mac-crng-hardware-2026-12-09.md), [PR #26](https://github.com/fantuz/NSLU2-revival/pull/26) |
 | December 10 · USB safety gate | The spare key enumerated as `sda` plus `sda1`. An early inspection candidate stopped at a UUID mismatch. A subsequent manual read-only mount logged ext4 orphan cleanup; that invalidated the no-write test. The replacement verifies the exact device, sets and checks block-layer read-only on the whole disk and partition, and requires `ro,noload` and a clean unmount. | [Retired hardware trial](../tests/usb-inspection-hardware-2026-12-10.md), [PR #32](https://github.com/fantuz/NSLU2-revival/pull/32) |
-| December 10 · One diagnostic campaign | Front-button handling and BusyBox shutdown entered the RAM probe. Later revisions added OpenWrt file/ABI checks and passive MTD policy reporting. Diagnostics v6 reuses the automatic RAM suite's same-boot attestation, runs the USB check explicitly, and adds geometry, topology and unchanged block write counters to the saved report. The post-merge build and deterministic rebuild passed CI. Physical acceptance still needs a single recorded run. | [Power controls](graceful-power-button.md), [PR #44](https://github.com/fantuz/NSLU2-revival/pull/44), [PR #50](https://github.com/fantuz/NSLU2-revival/pull/50), [post-merge CI](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452) |
+| December 10 · One diagnostic campaign | Front-button handling and BusyBox shutdown entered the RAM probe. Later revisions added OpenWrt file/ABI checks and passive MTD policy reporting. Diagnostics v6 reuses the automatic RAM suite's same-boot attestation, runs the USB check explicitly, and adds geometry, topology and unchanged block write counters to the saved report. The post-merge build and deterministic rebuild passed CI. | [Power controls](graceful-power-button.md), [PR #44](https://github.com/fantuz/NSLU2-revival/pull/44), [PR #50](https://github.com/fantuz/NSLU2-revival/pull/50), [post-merge CI](https://github.com/fantuz/NSLU2-revival/actions/runs/48619553452) |
+| December 14–15 · Read-only USB and power-off | The v6 helper stopped when BusyBox reported both devices writable. A same-boot retry retained both setters and read the kernel flags in sysfs. All 24 files matched, both write counts stayed at zero and the disk was unmounted. A front-button press led to sync and all LEDs off. Version 7 incorporates sysfs verification and rejects failed reads. | [Hardware record](../tests/unit-a-ram-usb-power-2026-12-15.md), [v7 build](https://github.com/fantuz/NSLU2-revival/actions/runs/49415778599) |
 
 The Linux 6.18.66 line is a separate experiment. Initial builds differed because
 Linux embedded the runner hostname. With a pinned build identity, two clean CI
@@ -86,16 +88,16 @@ network configuration. PTY-backed command output establishes interactive
 access. Only a subsequent `/proc/mounts` and PID 1 record can establish that
 the OpenWrt USB root is actually running.
 
-## Continue to the diagnostics-v6 hardware gate
+## Repeat the combined test with diagnostics v7
 
 The [combined hardware plan](../tests/combined-usb-power-control-hardware-plan.md)
-pins the rebuilt diagnostics-v6 pair with RAM-only kernel boot arguments.
+pins the rebuilt diagnostics-v7 pair with RAM-only kernel boot arguments.
 The earlier green artifact retained the upstream writable USB-root fallback.
 The diagnostic now targets RAM even if the initramfs `/init` is unavailable.
 Catch RedBoot with both USB ports empty, then verify the running RAM root
 before attaching the approved spare for the campaign.
 
-The first run should provide three sets of evidence in one boot:
+Collect three sets of evidence in one unmodified boot.
 
 1. **RAM and network.** Record the artifact checks and RedBoot transcript,
    receive-only serial output, factory-MAC DHCP, CRNG-before-listener ordering,
@@ -111,8 +113,9 @@ The first run should provide three sets of evidence in one boot:
    and compare memory after login, after unmount, and after a short idle.
    Save `/tmp/nslu2-ram-tests.log`, `/tmp/nslu2-ram-attestation`,
    `/tmp/nslu2-disk-tests.log` and `/tmp/nslu2-campaign-summary` while the
-   unit is powered. Check both `blockdev --getro` results and the final mount table
-   before any power action. A UUID mismatch or orphan cleanup report invalidates
+   unit is powered. Require `1` from both `/sys/class/block/sda/ro` and
+   `/sys/class/block/sda1/ro`. Check the final mount table before any power
+   action. A UUID mismatch or actual orphan cleanup invalidates
    the gate. Use the guarded helper for all target-side mounts.
 3. **Front Power button.** Once the media is unmounted and the reports saved,
    record the button request, shutdown and sync markers, and the physical
@@ -138,7 +141,7 @@ that choice.
 Use a Debian/Ubuntu x86-64 build host with the dependencies listed in the
 [inspection workflow](../.github/workflows/build-usb-inspection-ram-probe.yml).
 From a clean source checkout, the following are the workflow's build entry
-points for the existing v6 image:
+points for diagnostics v7.
 
 ```sh
 bash scripts/prepare-mini-os.sh openwrt

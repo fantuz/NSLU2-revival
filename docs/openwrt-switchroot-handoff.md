@@ -1,7 +1,7 @@
 # Guarded RAM-to-USB OpenWrt handoff
 
 **Status: reviewed design only. This handoff is not implemented, built, or
-authorized for NSLU2 hardware.** Continue to use only the accepted read-only
+authorized for NSLU2 hardware.** Continue to use only the pinned read-only
 artifact and the [combined USB and power-control validation](../tests/combined-usb-power-control-hardware-plan.md).
 
 This document defines the minimum safe path from the proven RAM-only diagnostic
@@ -22,16 +22,17 @@ partition table, create or repair a filesystem, or accept an arbitrary block
 device.
 
 The original Debian USB media stays detached. Only the expendable Cruzer with
-these identities is in scope:
+the exact identity in the verified inspection manifest is in scope.
+The future handoff must pin that same identity independently.
 
 | Property | Required value |
 | --- | --- |
-| USB serial | `4C530599950804111501` |
+| USB serial | `expected_usb.serial` in the pinned manifest |
 | Whole disk | `/dev/sda`, block device `8:0` |
 | Partition | `/dev/sda1`, block device `8:1` |
 | Filesystem | ext4 |
 | Label | `NSLU2ROOT` |
-| UUID | `832aa223-f21c-49bc-aa9a-d960e51333be` |
+| UUID | `expected_usb.uuid` in the pinned manifest |
 
 No automatic USB mount or handoff is allowed. A normal boot of the proposed
 artifact must remain in the RAM diagnostic environment.
@@ -157,8 +158,8 @@ The proposed authenticated-shell interface is:
 ```sh
 /sbin/nslu2-handoff \
   --confirm-writable-root \
-  --serial 4C530599950804111501 \
-  --uuid 832aa223-f21c-49bc-aa9a-d960e51333be
+  --serial "${expected_serial:?verified manifest serial required}" \
+  --uuid "${expected_uuid:?verified manifest UUID required}"
 ```
 
 This command is intentionally verbose. The confirmation is valid for one boot
@@ -171,7 +172,12 @@ The request helper must:
 3. verify exactly one SCSI/USB disk and exactly one partition;
 4. verify serial, major/minor numbers, label, UUID, and ext4 type;
 5. verify neither device is mounted;
-6. require `blockdev --getro` to report `0` for both devices;
+6. require successful reads of `/sys/class/block/sda/ro` and
+   `/sys/class/block/sda1/ro` to return exactly `0` each in this separate
+   writable-root boot. Refuse missing or malformed values. The
+   [Unit A trial](../tests/unit-a-ram-usb-power-2026-12-15.md) showed that the v6
+   BusyBox readback could report zero on protected media. Never clear
+   protection to satisfy this check.
 7. refuse if the read-only disk suite ran in this boot;
 8. write a root-only, boot-local request containing the boot ID and identities;
    and
