@@ -46,6 +46,20 @@ footer{border-top:1px solid var(--line);padding:25px 0 45px;color:var(--sub);fon
 .project-links .star:hover svg,.project-links .star:focus-visible svg{fill:#ffc544;stroke:#513900}
 @media(max-width:740px){.project-links .star span span{display:none}}
 @media(max-width:490px){header .brand span{display:none}.project-links{gap:14px;font-size:14px}}
+.project-highlights{container-type:inline-size;display:block;margin:0;padding:30px 0 36px;border-top:1px solid currentColor;color:inherit}
+.project-highlights h2{display:flex;align-items:center;gap:11px;margin:0 0 21px;font-size:clamp(23px,2.4vw,32px);font-weight:650;line-height:1.12;letter-spacing:-.045em}
+.project-highlights h2::before{content:"";width:23px;height:6px;background:#a4c932;flex:none}
+.project-highlights ul{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin:0;padding:0}
+.project-highlights li{display:block;margin:0;padding:0;min-width:0}
+.project-highlights h3{margin:0 0 6px;font-size:17px;font-weight:650;line-height:1.2;letter-spacing:-.025em;text-wrap:balance}
+.project-highlights p{margin:0;max-width:65ch;font-size:15px;line-height:1.45;letter-spacing:-.01em;color:#50514d;text-wrap:pretty}
+@container (max-width:850px){
+  .project-highlights ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:600px){
+  .project-highlights ul{grid-template-columns:1fr;gap:17px}
+  .project-highlights h3{margin-bottom:3px}
+}
 </style>
 </head>
 <body>
@@ -78,6 +92,15 @@ footer{border-top:1px solid var(--line);padding:25px 0 45px;color:var(--sub);fon
 <g transform="matrix(1 -.5 0 1 258 197)"><rect x="12" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="18" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="24" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="30" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="36" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="42" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="48" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="54" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="60" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="66" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="72" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="78" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="84" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="90" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="96" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="102" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="108" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="114" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="120" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="126" y="12" width="3" height="26" rx="1.5" fill="#080908"/><rect x="132" y="12" width="3" height="26" rx="1.5" fill="#080908"/></g>
 </g>
 <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="3" stitchTiles="stitch"/></filter><rect width="480" height="270" opacity=".17" filter="url(#grain)" style="mix-blend-mode:multiply"/></svg>
+</section>
+<section class="project-highlights" aria-labelledby="highlights-title">
+  <h2 id="highlights-title">Hardware milestones</h2>
+  <ul>
+    <li><h3>Linux in 32 MiB</h3><p>The original ARMv5 board reached a BusyBox shell on Linux 6.12.33 with about 16 MiB of memory still available.</p></li>
+    <li><h3>Two boots, original flash intact</h3><p>Both tests booted Linux from RAM. A restart restores the Linksys boot sequence without rewriting the original firmware.</p></li>
+    <li><h3>Reach the console over Ethernet</h3><p>The helper catches the RedBoot prompt and keeps the same connection open for commands. You can work without a serial cable.</p></li>
+    <li><h3>Test Ethernet and USB</h3><p>The board obtained a DHCP lease with its factory MAC address. It recognised the same USB stick at startup and when plugged in later.</p></li>
+  </ul>
 </section>
 <section class="journal">
 <aside><h2>The journey</h2><p>Unit A · Intel IXP420, 32 MiB RAM, 8 MiB flash. Each RAM boot is temporary. Restarting brings back the original boot path.</p></aside>
