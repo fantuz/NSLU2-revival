@@ -633,13 +633,17 @@ disk_write_before="$(block_write_fingerprint /sys/class/block/sda)" ||
 partition_write_before="$(block_write_fingerprint /sys/class/block/sda1)" ||
   fail 'could not read partition write counters before inspection'
 
+# The v6 BusyBox readback returned 0 on armeb even with both kernel flags set.
+# Keep the setters and check the effective kernel policy at each boundary.
 blockdev --setro /dev/sda ||
   fail 'could not set /dev/sda read-only at the block layer'
 blockdev --setro /dev/sda1 ||
   fail 'could not set /dev/sda1 read-only at the block layer'
-[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+disk_ro="$(cat /sys/class/block/sda/ro 2>/dev/null)" || disk_ro=unavailable
+[ "$disk_ro" = 1 ] ||
   fail '/dev/sda block-layer read-only verification failed'
-[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+part_ro="$(cat /sys/class/block/sda1/ro 2>/dev/null)" || part_ro=unavailable
+[ "$part_ro" = 1 ] ||
   fail '/dev/sda1 block-layer read-only verification failed'
 echo 'NSLU2_USB_BLOCK_RO_OK'
 
@@ -672,9 +676,11 @@ case ",$mount_options," in
   *,norecovery,*) ;;
   *) fail 'norecovery mount option is missing' ;;
 esac
-[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+disk_ro="$(cat /sys/class/block/sda/ro 2>/dev/null)" || disk_ro=unavailable
+[ "$disk_ro" = 1 ] ||
   fail '/dev/sda lost block-layer read-only state after mount'
-[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+part_ro="$(cat /sys/class/block/sda1/ro 2>/dev/null)" || part_ro=unavailable
+[ "$part_ro" = 1 ] ||
   fail '/dev/sda1 lost block-layer read-only state after mount'
 echo "NSLU2_USB_MOUNT_POLICY_OK: options=$mount_options"
 
@@ -873,9 +879,11 @@ umount /mnt/usb || fail 'unmount failed'
 mounted=0
 grep -q ' /mnt/usb ' /proc/mounts &&
   fail '/mnt/usb remains mounted'
-[ "$(blockdev --getro /dev/sda 2>/dev/null)" = 1 ] ||
+disk_ro="$(cat /sys/class/block/sda/ro 2>/dev/null)" || disk_ro=unavailable
+[ "$disk_ro" = 1 ] ||
   fail '/dev/sda lost block-layer read-only state after unmount'
-[ "$(blockdev --getro /dev/sda1 2>/dev/null)" = 1 ] ||
+part_ro="$(cat /sys/class/block/sda1/ro 2>/dev/null)" || part_ro=unavailable
+[ "$part_ro" = 1 ] ||
   fail '/dev/sda1 lost block-layer read-only state after unmount'
 sync
 disk_write_after="$(block_write_fingerprint /sys/class/block/sda)" ||

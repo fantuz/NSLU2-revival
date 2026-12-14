@@ -20,6 +20,7 @@ import subprocess
 import tarfile
 import tempfile
 
+from usb_ro_policy import check_dispatcher_ro, check_helper_ro
 
 KERNEL_SHA256 = "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"
 KERNEL_SIZE = 3_141_155
@@ -236,8 +237,7 @@ def validate_entries(entries):
         raise ValueError("Diagnostic dispatcher must delegate RAM tests exactly once")
     if dispatcher.count(b"/sbin/inspect-usb-readonly") != 1:
         raise ValueError("Diagnostic dispatcher must delegate disk tests exactly once")
-    if dispatcher.count(b"blockdev --getro") != 2:
-        raise ValueError("Diagnostic dispatcher must verify both block read-only flags")
+    check_dispatcher_ro(dispatcher.decode("utf-8"))
     for marker in (b"disk --confirm-readonly", b"all --confirm-readonly",
                    b"campaign --confirm-readonly",
                    b"NSLU2_TEST_BEGIN: suite=disk",
@@ -331,8 +331,6 @@ def validate_entries(entries):
     required = (
         b"blockdev --setro /dev/sda",
         b"blockdev --setro /dev/sda1",
-        b"blockdev --getro /dev/sda",
-        b"blockdev --getro /dev/sda1",
         b"NSLU2_USB_BLOCK_RO_OK",
         b"NSLU2_USB_SERIAL_BOUND:",
         b"NSLU2_USB_TOPOLOGY",
@@ -437,27 +435,10 @@ def validate_entries(entries):
 
     safe_dd_at = helper.index(safe_dd)
     block_marker_at = helper.index(b"NSLU2_USB_BLOCK_RO_OK")
-    mount_policy_at = helper.index(b"NSLU2_USB_MOUNT_POLICY_OK")
     if not (block_marker_at < safe_dd_at <
             helper.index(b"NSLU2_USB_READ_SAMPLE_OK") < mount_at):
         raise ValueError("Inspection helper block-read ordering is unsafe")
-    for device, suffix in ((b"/dev/sda", rb"(?![0-9])"),
-                           (b"/dev/sda1", rb"\b")):
-        setro_pattern = re.compile(
-            rb"blockdev --setro " + re.escape(device) + suffix
-        )
-        setro_offsets = [match.start() for match in setro_pattern.finditer(helper)]
-        if len(setro_offsets) != 1 or setro_offsets[0] >= block_marker_at:
-            raise ValueError(f"Wrong setro guard for {device!r}")
-        getro_pattern = re.compile(
-            rb"blockdev --getro " + re.escape(device) + suffix
-        )
-        getro_offsets = [match.start() for match in getro_pattern.finditer(helper)]
-        if (not any(offset < block_marker_at for offset in getro_offsets) or
-                not any(mount_at < offset < mount_policy_at for offset in getro_offsets) or
-                not any(umount_at < offset < helper.index(b"NSLU2_USB_UNMOUNT_OK")
-                        for offset in getro_offsets)):
-            raise ValueError(f"Missing regional read-only verification for {device!r}")
+    check_helper_ro(helper.decode("utf-8"))
 
 
 def make_initramfs(archive_path):
@@ -733,7 +714,7 @@ def main():
             "cleanup": "unmount /mnt/usb if mounted, then sync before final syscall",
         },
         "diagnostics": {
-            "version": 6,
+            "version": 7,
             "auto_run": "/sbin/nslu2-test-ram",
             "automatic_suites": ["ram"],
             "manual_dispatcher": "/sbin/nslu2-test",
@@ -776,7 +757,7 @@ def main():
         "The guarded helper permits only: mount -t ext4 -o ro,noload /dev/sda1 /mnt/usb",
         "Power control: halt/poweroff/reboot signal PID 1; cleanup unmounts /mnt/usb and syncs before the final syscall.",
         "Front power button: GPIO 5 via evdev KEY_POWER or GPIO sysfs; rear reset GPIO 12 is never monitored.",
-        "Diagnostics v6: one campaign reuses a same-boot RAM attestation, runs the guarded disk suite, and records USB topology, geometry, and zero-write evidence; schema-4 USB handoff remains unchanged.",
+        "Diagnostics v7: campaign reuses the same-boot RAM attestation and verifies disk and partition read-only flags through sysfs. Schema-4 handoff remains read-only preflight.",
         f"Expected USB: serial {EXPECTED_USB_SERIAL}, label {EXPECTED_LABEL}, UUID {EXPECTED_UUID}, type ext4",
         f"Source kernel: {args.kernel} ({len(raw)} bytes, sha256 {digest(raw)})",
         f"Source USB inspection rootfs: {args.mini_rootfs} (sha256 {digest(rootfs)})",
