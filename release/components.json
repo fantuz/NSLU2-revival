@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "release_family": "nslu2-ram-diagnostics-v7",
+  "publication_status": "blocked",
+  "blockers": [
+    {
+      "id": "linux-6.12.33-corresponding-source",
+      "issue": 54,
+      "detail": "Exact OpenWrt source commit, kernel config, patches and build inputs for the extracted kernel are unresolved."
+    },
+    {
+      "id": "gpl-corresponding-source-bundle",
+      "issue": 54,
+      "detail": "Companion source archive for BusyBox and project-built GPL executables is not assembled."
+    },
+    {
+      "id": "toolchain-runtime-inventory",
+      "issue": 54,
+      "detail": "Exact musl revision and linked GCC runtime objects are not yet recorded."
+    },
+    {
+      "id": "npe-b-authoritative-byte-match",
+      "issue": 54,
+      "detail": "Embedded NPE-B must be compared with authoritative linux-firmware and shipped with Intel's notice."
+    },
+    {
+      "id": "diagnostics-v7-hardware-gates",
+      "issue": 11,
+      "detail": "The combined Gate A/B/C and USB-free reboot record is pending."
+    }
+  ],
+  "components": [
+    {
+      "name": "NSLU2-revival original material",
+      "version": "main",
+      "license": "GPL-2.0-only",
+      "origin": "https://github.com/fantuz/NSLU2-revival",
+      "binary_included": true,
+      "source_status": "in-repository",
+      "publication": "ready"
+    },
+    {
+      "name": "Linux kernel",
+      "version": "6.12.33",
+      "license": "GPL-2.0-only",
+      "origin": "https://dflund.se/~triad/krad/linksys-nslu2/",
+      "sha256": "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9",
+      "binary_included": true,
+      "source_status": "exact corresponding source unresolved",
+      "publication": "blocked"
+    },
+    {
+      "name": "BusyBox",
+      "version": "1.37.0",
+      "license": "GPL-2.0-only",
+      "origin": "https://sources.cdn.openwrt.org/busybox-1.37.0.tar.bz2",
+      "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+      "binary_included": true,
+      "source_status": "source and config known; companion source bundle pending",
+      "publication": "blocked"
+    },
+    {
+      "name": "musl",
+      "version": "OpenWrt 25.12.5 toolchain revision pending",
+      "license": "MIT",
+      "origin": "https://archive.openwrt.org/releases/25.12.5/targets/ixp4xx/generic/",
+      "binary_included": true,
+      "source_status": "exact revision pending",
+      "publication": "blocked"
+    },
+    {
+      "name": "GCC runtime",
+      "version": "14.3.0 toolchain; linked-object audit pending",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "origin": "OpenWrt 25.12.5 ixp4xx toolchain",
+      "binary_included": "unknown",
+      "source_status": "audit pending",
+      "publication": "blocked"
+    },
+    {
+      "name": "Intel IXP4xx NPE-B firmware",
+      "version": "2007-02-26",
+      "license": "LicenseRef-LICENSE.ixp4xx",
+      "origin": "linux-firmware ixp4xx/NPE-B via pinned OpenWrt rootfs",
+      "binary_included": true,
+      "source_status": "binary-only redistribution; authoritative byte match pending",
+      "publication": "blocked"
+    }
+  ]
+}
