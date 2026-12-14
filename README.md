@@ -1,9 +1,9 @@
 # NSLU2 revival
 
 <p align="center">
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-usb-inspection-ram-probe.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-usb-inspection-ram-probe.yml/badge.svg?branch=main" alt="USB inspection RAM probe" height="20"></a>
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml/badge.svg?branch=main" alt="RedBoot helper tests" height="20"></a>
-  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml/badge.svg?branch=main" alt="OpenWrt 6.18 baseline" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-usb-inspection-ram-probe.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/fantuz/NSLU2-revival/build-usb-inspection-ram-probe.yml?branch=main&amp;label=USB%20inspection" alt="USB inspection RAM probe" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/test-redboot-helper.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/fantuz/NSLU2-revival/test-redboot-helper.yml?branch=main&amp;label=RedBoot%20helper" alt="RedBoot helper tests" height="20"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/actions/workflows/build-openwrt-6.18-baseline.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/fantuz/NSLU2-revival/build-openwrt-6.18-baseline.yml?branch=main&amp;label=OpenWrt%206.18" alt="OpenWrt 6.18 baseline" height="20"></a>
   <br>
   <a href="https://github.com/fantuz/NSLU2-revival/stargazers"><img src="https://img.shields.io/github/stars/fantuz/NSLU2-revival?style=flat" alt="GitHub stars" height="20"></a>
   <a href="https://github.com/fantuz/NSLU2-revival/issues"><img src="https://img.shields.io/github/issues/fantuz/NSLU2-revival" alt="Open issues" height="20"></a>
@@ -13,6 +13,27 @@
   <a href="docs/mini-os-tests.md"><img src="https://img.shields.io/badge/kernel-Linux%206.12.33-2e7d32" alt="Proven Linux kernel: 6.12.33" height="20"></a>
   <a href="docs/tftp-boot.md"><img src="https://img.shields.io/badge/boot-RAM%2FTFTP%20%C2%B7%20no%20flash%20writes-286090" alt="RAM and TFTP boot; no flash writes" height="20"></a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/fantuz/NSLU2-revival/archive/refs/heads/main.zip"><img src="https://img.shields.io/badge/Download-Source%20ZIP-16794b?style=for-the-badge&amp;logo=github" alt="Download the main branch as a source ZIP"></a>
+  <a href="https://github.com/fantuz/NSLU2-revival/releases"><img src="https://img.shields.io/badge/View-Releases-365aa2?style=for-the-badge&amp;logo=github" alt="Check GitHub Releases for published builds"></a>
+</p>
+
+**Source only.** No installable release has been published. The ZIP contains scripts, build instructions and test records. The experiments boot from RAM over TFTP. **Do not flash the device.**
+
+| Start here | What you can check |
+| --- | --- |
+| [RAM boot record](tests/ram-boot-2026-12-09.md) | Linux 6.12.33 reached BusyBox on a 32 MiB NSLU2. |
+| [Combined test plan](tests/combined-usb-power-control-hardware-plan.md) | Review the pending checks for the RAM diagnostics and read-only USB inspection. |
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/ram-transfer.png"><img src="docs/images/ram-transfer.png" alt="RedBoot reported a matching POSIX checksum after receiving 3,141,155 bytes in RAM"></a><br><sub><a href="tests/tftp-ram-transfer-2026-12-08.md"><b>RAM transfer</b></a> · RedBoot matched the host checksum.</sub></td>
+    <td width="50%" align="center"><a href="docs/images/usb-enumeration.png"><img src="docs/images/usb-enumeration.png" alt="Linux detected an 8 GB test drive as sda with one partition, sda1"></a><br><sub><a href="tests/network-probe-factory-mac-crng-hardware-2026-12-09.md#additional-usb-enumeration-evidence"><b>USB detection</b></a> · Linux saw the spare drive and its partition.</sub></td>
+  </tr>
+</table>
+
+These excerpts come from separate hardware logs. Booting Linux with USB as the root filesystem remains unverified.
 
 A proof of concept for running a recent Linux kernel on an original Linksys NSLU2 (Intel IXP420, 32 MiB RAM, 8 MiB flash) with its root filesystem on USB. This repository records sources, repeatable procedures, firmware provenance, and observed results.
 
