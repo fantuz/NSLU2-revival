@@ -39,6 +39,28 @@ class Preflight(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest"):
                 host.identity(path)
 
+    def test_pinned_manifest_layout(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "probe.zip"
+            source = {"bytes": 3_141_155, "sha256":
+                      "a4dde8bab2dec277bdc8717b0576f7a9a033d079dd7f7443117a18a805e5e0d9"}
+            for version in (7, 6):
+                record = dict(diagnostics={"version": version}, expected_usb=USB,
+                              source_kernel=source)
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("usb-inspection-probe/manifest.json", json.dumps(record))
+                    z.writestr("padding", b"")
+                padding = 5_146_665 - path.stat().st_size
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("usb-inspection-probe/manifest.json", json.dumps(record))
+                    z.writestr("padding", bytes(padding))
+                with patch.object(host, "PIN", hashlib.sha256(path.read_bytes()).hexdigest()):
+                    if version == 7:
+                        self.assertEqual(host.identity(path), USB)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "version"):
+                            host.identity(path)
+
     def test_disk_and_partition(self):
         self.assertEqual(host.layout([DISK], USB), (DISK, PART))
         for change in ({"tran": "ata"}, {"pttype": "gpt"}, {"fstype": "iso9660"},
@@ -53,6 +75,45 @@ class Preflight(unittest.TestCase):
                 host.layout([{**DISK, "children": [{**PART, **change}]}], USB)
         with self.assertRaises(ValueError):
             host.layout([DISK, copy.deepcopy(DISK)], USB)
+
+    @unittest.skipUnless(sys.platform == "linux", "needs Linux symlinks")
+    def test_by_id_and_both_sysfs_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            sysfs = base / "sys"
+            by_id = base / "links"
+            by_id.mkdir()
+            disk = copy.deepcopy(DISK)
+            for row, dev, link in [(disk, "8:16", "usb-spare"),
+                                   (disk["children"][0], "8:17", "usb-spare-part1")]:
+                row["maj:min"] = dev
+                fixture = base / row["name"]
+                fixture.touch()
+                (by_id / link).symlink_to(fixture)
+                node = sysfs / row["name"]
+                (node / "holders").mkdir(parents=True)
+                (node / "stat").write_text("0 " * 17)
+                (node / "ro").write_text("1")
+                (node / "dev").write_text(dev)
+            (sysfs / "sdq1/start").write_text(str(host.START))
+            (sysfs / "sdq/queue").mkdir()
+            for kind in ("physical", "logical"):
+                (sysfs / f"sdq/queue/{kind}_block_size").write_text("512")
+            (sysfs / "sdq/removable").write_text("1")
+            (sysfs / "sdq/diskseq").write_text("3")
+            with patch.multiple(host, SYS=sysfs, DEV=base, BY_ID=by_id), \
+                    patch.object(Path, "is_block_device", return_value=True), \
+                    patch.object(host, "command", return_value=json.dumps({"blockdevices": [disk]})):
+                original = host.inspect(USB)
+                host.verify_same(original, USB)
+                for name in ("sdq", "sdq1"):
+                    (sysfs / name / "ro").write_text("0")
+                    with self.assertRaisesRegex(ValueError, "read-only flag"):
+                        host.verify_same(original, USB)
+                    (sysfs / name / "ro").write_text("1")
+                (by_id / "usb-duplicate").symlink_to(base / "sdq")
+                with self.assertRaisesRegex(ValueError, "ambiguous"):
+                    host.inspect(USB)
 
     def test_activity_and_removal(self):
         fields = [1, 0, 8, 1] + [0] * 13
@@ -134,6 +195,7 @@ class Preflight(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             tree = Path(d) / "files"
             tree.mkdir()
+            (tree / "dev").mkdir()
             payload = b"hello\0test\n"
             (tree / "init").write_bytes(payload)
             (tree / "init").chmod(0o755)
@@ -143,7 +205,7 @@ class Preflight(unittest.TestCase):
                            check=True, env=host.ENV)
             run = host.command
             root = {"files": {"/init": hashlib.sha256(payload).hexdigest()},
-                    "links": {"/link": "init"}, "directories": ["/"], "executables": ["/init"]}
+                    "links": {"/link": "init"}, "directories": ["/dev"], "executables": ["/init"]}
             run("e2fsck", "-fn", image)
             host.clean_superblock(run("dumpe2fs", "-h", image).decode())
             with patch.object(host, "command",

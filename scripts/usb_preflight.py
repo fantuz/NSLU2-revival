@@ -22,7 +22,8 @@ PIN = "e6e505c3989338ed2e3baef20ffe1d01871710d886159cf219bdc4ad169859bb"
 DISK_BYTES = 15_630_336 * 512
 START = 2048
 SYS = Path("/sys/class/block")
-BY_ID = Path("/dev/disk/by-id")
+DEV = Path("/dev")
+BY_ID = DEV / "disk/by-id"
 ENV = dict(os.environ, LC_ALL="C", PATH="/usr/sbin:/usr/bin:/sbin:/bin")
 
 
@@ -96,12 +97,12 @@ def inspect(usb, protected=False):
     for key in ("logical_block_size", "physical_block_size"):
         require(int((syspath / "queue" / key).read_text()) == 512, "sector size mismatch")
     require(int((syspath / "removable").read_text()) == 1, "expected removable disk")
-    links = [p for p in BY_ID.glob("usb-*") if p.resolve() == Path("/dev") / name]
+    links = [p for p in BY_ID.glob("usb-*") if p.resolve() == DEV / name]
     require(len(links) == 1, "missing or ambiguous USB by-id link")
     paths = (links[0], links[0].with_name(links[0].name + "-part1"))
     for row, path in zip((disk, part), paths):
         base = SYS / row["name"]
-        require(path.resolve(strict=True) == Path("/dev") / row["name"]
+        require(path.resolve(strict=True) == DEV / row["name"]
                 and path.is_block_device() and (base / "dev").read_text().strip() == row["maj:min"],
                 "by-id mapping mismatch")
         require(not any((base / "holders").iterdir()), "active block holder")
