@@ -25,7 +25,7 @@
 | Start here | What you can check |
 | --- | --- |
 | [RAM boot record](tests/ram-boot-2026-12-09.md) | Linux 6.12.33 reached BusyBox on a 32 MiB NSLU2. |
-| [Combined test plan](tests/combined-usb-power-control-hardware-plan.md) | Review the pending checks for the RAM diagnostics and read-only USB inspection. |
+| [Combined test plan](tests/combined-usb-power-control-hardware-plan.md) | Reproduce RAM diagnostics and read-only USB inspection. |
 
 <table>
   <tr>
@@ -45,11 +45,11 @@ Start with the [revival journey](docs/revival-journey.md) for the history, the w
 | Item | Evidence |
 | --- | --- |
 | Modern Linux on our NSLU2 | Linux 6.12.33 now boots from RedBoot-loaded RAM on the original 32 MiB unit and reaches an ARMv5 big-endian BusyBox userspace. Serial evidence records the NSLU2 device tree, USB controllers, roughly 23 MiB usable RAM, and `/init` execution. The image is RAM/TFTP-only and disappears at reboot. |
-| Network recovery path | Unit A restored the factory MAC, obtained a router lease, waited for CRNG and opened an interactive shell. The next run still needs both token denial and acceptance on record. [Earlier network trial](tests/network-probe-factory-mac-crng-hardware-2026-12-09.md). |
+| Network recovery path | Unit A restored the factory MAC, obtained a router lease, waited for CRNG and opened an interactive shell. The operator saw `Denied` for the dummy token and the [v7 session](tests/unit-a-v7-2026-12-15.md) recorded a successful login with the valid token. [Earlier network trial](tests/network-probe-factory-mac-crng-hardware-2026-12-09.md). |
 | RedBoot and flash safety | [OEM RedBoot 1.92 is catchable over Ethernet](tests/redboot-first-session-2026-12-08.md), and the improved helper can retain an interactive console. No project test has written RedBoot, SysConf, Loader, Kernel, Ramdisk, the FIS directory, or any other flash region. |
 | Spare USB root | The exact published OpenWrt root archive is on an expendable ext4 key. Hardware has enumerated the key and read it, but the [first inspection candidate was retired](tests/usb-inspection-hardware-2026-12-10.md) after a manual read-only mount allowed ext4 orphan cleanup. The replacement procedure sets both disk and partition read-only at the block layer before mounting. |
-| Combined diagnostic | [Unit A, December 15](tests/unit-a-ram-usb-power-2026-12-15.md) passed RAM tests and front-button power-off. Stock v6 stopped at the disk readback. A same-boot sysfs retry passed all 24 file checks with zero writes and a clean unmount. The [v7 test plan](tests/combined-usb-power-control-hardware-plan.md) pins the permanent fix for hardware validation. |
-| OpenWrt USB boot | Not yet claimed. The prepared USB root has not run as `/`, `procd` has not been observed as PID 1, and no writable `switch_root` test has been attempted. The guarded handoff is the next stage only after the combined read-only gate passes. |
+| Combined diagnostic | [Unit A v7 results](tests/unit-a-v7-2026-12-15.md) include three successful read-only campaigns in one boot on the connector nearest the power jack, all 24 file checks, zero recorded writes, clean unmounts and front-button power-off. The [earlier v6 trial](tests/unit-a-ram-usb-power-2026-12-15.md) needed a temporary fix. |
+| OpenWrt USB boot | The [Linux host preflight](docs/usb-host-preflight.md) checks the archive and prepares a verified rollback copy. The physical backup and clean ext4 result are pending. USB as `/` and `procd` as PID 1 have yet to be demonstrated. |
 | Debian | Debian 13 `armel` is a possible later experiment using a custom little endian kernel. There is no verified Debian 13 boot on this NSLU2. |
 
 The independent [2025 Linux 6.12.33/OpenWrt result](https://dflund.se/~triad/krad/linksys-nslu2/) remains the source of the matching kernel and USB root filesystem. This project has now independently proven the kernel and RAM userspace path on its own unit, but not yet the publisher's writable OpenWrt-root boot.
@@ -101,8 +101,8 @@ candidates, not public firmware releases.
 
 ## Milestones
 
-1. Repeat the [pinned hardware plan](tests/combined-usb-power-control-hardware-plan.md) on Unit A with unmodified v7. Capture both token outcomes, read-only USB inspection and front-button power-off. After the first connector passes, optionally qualify the other connector in a separate RAM boot.
-2. Back up and check the expendable key on the Linux host, then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
+1. Complete the [v7 network evidence](tests/combined-usb-power-control-hardware-plan.md) with both token outcomes and transfer checksums in one session. Test reboot with USB detached. Optionally qualify the farther connector separately.
+2. [Back up and check the expendable key on the Linux host](docs/usb-host-preflight.md), then implement and independently review the separate explicit-confirmation RAM artifact described in the [guarded handoff design](docs/openwrt-switchroot-handoff.md).
 3. Perform one controlled writable `switch_root` trial and observe `procd` as PID 1, `/dev/sda1` as the root filesystem, home-router DHCP, the factory MAC, memory headroom, remote access, and a clean shutdown followed by a clean host-side filesystem check.
 4. Repeat the cold TFTP/handoff cycle before testing persistence or target-side power control.
 5. Only after repeatable cold boots should the project consider durable boot changes, application services, or a Debian experiment.

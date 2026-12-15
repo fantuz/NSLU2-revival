@@ -42,8 +42,8 @@ artifact must remain in the RAM diagnostic environment.
 The read-only inspection and writable handoff must occur in different cold
 boots:
 
-1. Boot the accepted inspection artifact and pass
-   `/sbin/nslu2-test all --confirm-readonly`.
+1. Follow the [pinned combined plan](../tests/combined-usb-power-control-hardware-plan.md).
+   Pass RAM attestation, then run `/sbin/nslu2-test campaign --confirm-readonly`.
 2. Power off cleanly. Preserve the complete serial and network logs.
 3. Perform the host preflight below and leave the USB filesystem unmounted.
 4. Cold-boot the separate handoff artifact. Do not run its read-only disk suite.
@@ -58,7 +58,8 @@ needed for the separately authorized handoff.
 
 ## Offline build gates
 
-All of these gates can be implemented and run before any new hardware trial.
+The [archive audit](usb-host-preflight.md) checks the pinned rootfs and its
+boot dependencies offline. The PID 1 transition and its tests remain design work.
 
 ### Pinned inputs and target archive
 
@@ -132,20 +133,20 @@ replace an ARM/NSLU2 hardware trial.
 
 ## Host preflight after the read-only run
 
+Follow the [Linux host procedure](usb-host-preflight.md) with the NSLU2 off.
 The Linux host must identify the key by its stable whole-disk `/dev/disk/by-id`
 path, serial, capacity, MBR, and single partition. Automount must be disabled,
 and neither the disk nor partition may be mounted.
 
 Before authorizing a writable boot:
 
-1. Save a whole-disk image or another independently verified rollback copy.
-2. Set the selected whole disk and partition read-only on the host and verify
+1. Set the selected whole disk and partition read-only on the host and verify
    both flags.
+2. Save a whole-disk image and verify it against a second read of the device.
 3. Run `e2fsck -fn` against the partition. Any non-clean result blocks the
    handoff; do not repair it as part of this procedure.
 4. Inspect the ext4 superblock read-only and require a clean filesystem state.
-5. If mounting is needed to repeat file checks, use block-layer read-only plus
-   `ro,noload`, verify the expanded manifest, and unmount cleanly.
+5. Verify the expanded manifest through read-only `debugfs` with no mount.
 6. Confirm no mount remains, sync the host, and remove the key safely.
 
 The host record must contain the disk-image hash, filesystem UUID, filesystem
@@ -308,9 +309,9 @@ table, or an in-place filesystem repair.
 
 The following remain unresolved and require evidence from hardware:
 
-1. The accepted combined Gate A/B/C run must first pass, including block-layer
-   read-only state, no orphan cleanup, pinned hashes, clean unmount, and tested
-   power-off.
+1. Complete the missing Gate A evidence. The [Unit A v7 record](../tests/unit-a-v7-2026-12-15.md)
+   covers block protection, skipped orphan cleanup, hashes, clean unmount and
+   physical power-off on the first connector.
 2. BusyBox mount moves and `switch_root` must work on the NSLU2 kernel and
    initramfs root.
 3. OpenWrt `procd` must complete first boot inside 32 MiB without OOM.

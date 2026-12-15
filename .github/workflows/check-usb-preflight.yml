@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: Check NSLU2 offline USB preflight
+on:
+  pull_request:
+    paths:
+      - .github/workflows/check-usb-preflight.yml
+      - scripts/nslu2_root_audit.py
+      - scripts/usb_preflight.py
+      - tests/test_root_audit.py
+      - tests/test_usb_preflight.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/check-usb-preflight.yml
+      - scripts/nslu2_root_audit.py
+      - scripts/usb_preflight.py
+      - tests/test_root_audit.py
+      - tests/test_usb_preflight.py
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NSLU2_ROOTFS: ${{ github.workspace }}/rootfs.tar.gz
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the published root archive
+        run: |
+          curl -fsSL --retry 3 --proto '=https' \
+            https://dflund.se/~triad/krad/linksys-nslu2/openwrt-ixp4xx-generic-linksys_nslu2-rootfs.tar.gz \
+            -o "$NSLU2_ROOTFS"
+          python3 scripts/nslu2_root_audit.py "$NSLU2_ROOTFS"
+      - name: Exercise rejection cases and disposable ext4 images without mounts
+        run: |
+          command -v mke2fs debugfs e2fsck dumpe2fs
+          python3 -m unittest discover -s tests -p 'test_root_audit.py' -v
+          python3 -m unittest discover -s tests -p 'test_usb_preflight.py' -v

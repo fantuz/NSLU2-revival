@@ -11,25 +11,22 @@ tracks every open issue, its proposed improvement and the evidence required to c
 | Milestone | What is established | Evidence still needed |
 | --- | --- | --- |
 | [M1 · Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10) | Unit A's OEM RedBoot, TFTP checksum and receive-only serial path. | Per-unit PSU and USB inventory, RedBoot version and read-only recovery route for Units B and C. Use the [inventory record](../tests/unit-inventory-template.md). |
-| [M2 · RAM DHCP and shell](https://github.com/fantuz/NSLU2-revival/issues/11) | Unit A restored the factory MAC before DHCP, waited for CRNG, then opened an authenticated PTY shell. | Record both a denied and accepted token session, downloaded SHA-256 and both RedBoot checksums together in the next current-artifact trial. |
-| [M3 · USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12) | [Unit A](../tests/unit-a-ram-usb-power-2026-12-15.md) passed read-only inspection with a temporary sysfs fix and physically powered down from RAM. Stock v6 failed at readback. | Repeat the full campaign with unmodified v7. Then build, review and run the separate writable handoff. Record `procd` as PID 1, USB at `/`, factory MAC and router DHCP, authenticated access, memory, clean shutdown and a clean host filesystem check. Repeat from power-off. |
+| [M2 · RAM DHCP and shell](https://github.com/fantuz/NSLU2-revival/issues/11) | Unit A restored the factory MAC before DHCP and waited for CRNG. The operator confirmed `Denied` for the dummy token. The saved session shows an authenticated shell. | Save the download SHA-256 check and both RedBoot checksums alongside both login outcomes during the USB-free reboot test. |
+| [M3 · USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12) | [Unit A v7](../tests/unit-a-v7-2026-12-15.md) passed read-only USB inspection and front-button power-off without a live patch. | Verify the rollback image and ext4 health. Then build, review and run the separate writable handoff. Record `procd` as PID 1, USB at `/`, factory MAC and router DHCP, authenticated access, memory, clean shutdown and a clean host filesystem check. Repeat from power-off. |
 | [M4 · Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13) | Linux 6.12.33 is the board-proven RAM baseline. Two clean CI builds produced identical Linux 6.18.66 kernel bytes after the build identity was pinned. [PR #17](https://github.com/fantuz/NSLU2-revival/pull/17). | Qualify the 6.18 baseline on Unit A before measuring one config change at a time against memory, Ethernet, USB and ext4. |
 | [M5 · Optional persistent boot](https://github.com/fantuz/NSLU2-revival/issues/14) | OEM RedBoot/TFTP provides the temporary path. | After repeatable USB boot, decide whether persistence warrants the extra recovery work. Review per-unit backups, MTD policy, the precise image and recovery procedure before any separately authorized flash test. |
 | [M6 · Tiny appliance services](https://github.com/fantuz/NSLU2-revival/issues/16) | Recovery, DNS-filtering and ChaosKey/time profiles are documented. | After M2–M4, pick one native big-endian role and measure representative workload, at least 8 MiB idle `MemAvailable`, bounded writes/logs, clean shutdown, repeated cold boots and a 24–72-hour soak. [Service profiles](service-profiles.md). |
 
 ## Immediate sequence
 
-1. Verify the rebuilt diagnostics-v7 pair against the
+1. Keep Unit A off for the [Linux host preflight](usb-host-preflight.md).
+   Save a verified whole-disk image and check ext4 and the expanded manifest.
+2. Complete Gate A in a USB-free session using the
    [pinned hardware plan](../tests/combined-usb-power-control-hardware-plan.md).
-   Catch RedBoot with both USB ports empty and establish RAM userspace first.
-2. Run the read-only campaign on Unit A with the one approved spare key.
-   Collect the network, memory and USB evidence, then test the front Power
-   button. After the first connector passes, optionally repeat the pinned RAM
-   boot and campaign on the other connector. Verify a real reboot in a separate
-   USB-free run.
-3. Use the [guarded handoff design](openwrt-switchroot-handoff.md) for the
-   distinct writable-root test. The unmodified read-only campaign establishes the
-   media preflight before the writable artifact is promoted.
+   Capture both token outcomes and transfer checksums. Qualify reboot with
+   empty ports. Test the other connector separately if desired.
+3. Review the [guarded handoff design](openwrt-switchroot-handoff.md) and
+   secure first-boot access before building a distinct writable-root artifact.
 
 ## Follow-up work
 
@@ -72,12 +69,12 @@ media during experimental boots.
 
 | Unit | Intake and RedBoot | RAM Gate A | Nearest-DC port | Farther-DC port | USB-free reboot | OpenWrt USB root |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | Partial | [v6 RAM passed](../tests/unit-a-ram-usb-power-2026-12-15.md), v7 pending | Pending | Optional | Pending | Not attempted |
+| A | Partial | [v7 RAM and login tests passed, transfer record pending](../tests/unit-a-v7-2026-12-15.md) | [v7 read-only passed](../tests/unit-a-v7-2026-12-15.md) | Optional | Pending | Not attempted |
 | B | Pending | Pending | Pending | Optional | Pending | Not attempted |
 | C | Pending | Pending | Pending | Optional | Pending | Not attempted |
 
-The v6 retry recorded USB path `3-1` without an independently confirmed
-chassis label. Leave the connector cells open until the next run.
+The operator confirmed the connector for v7. Record the physical port and
+observed path independently on each unit.
 
 Link each completed cell to a dated record based on the
 [unit inventory](../tests/unit-inventory-template.md) and
@@ -85,9 +82,7 @@ Link each completed cell to a dated record based on the
 
 ## Post-bench diagnostic hardening
 
-These improvements do not require rebuilding the pinned pair before its first
-hardware run because the current plan checks them explicitly. Apply them to a
-later diagnostic revision after preserving the v6 evidence baseline.
+Preserve the v6 and v7 evidence. Apply these improvements to a later diagnostic revision.
 
 - Record whether the active address came from DHCP or the static fallback and
   make the qualification profile fail RAM attestation unless DHCP succeeded.

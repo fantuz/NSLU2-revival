@@ -11,12 +11,13 @@ Original contributions to this repository are accepted under
 GPL-2.0-only. Third-party material keeps its original license and must not be
 relicensed under the project license.
 
-Use the Developer Certificate of Origin sign-off on every commit:
+**Developer Certificate of Origin (DCO) sign-off is optional for all
+contributors.** Commits without a `Signed-off-by` line are welcome.
+The same licensing, source attribution, testing and evidence requirements
+apply to every contribution.
 
-    git commit -s
-
-The sign-off certifies the Developer Certificate of Origin 1.1:
-https://developercertificate.org/
+If you choose to certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/),
+use `git commit -s` to add your sign-off.
 
 ## Evidence and safety rules
 
