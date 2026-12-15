@@ -11,7 +11,7 @@ tracks every open issue, its proposed improvement and the evidence required to c
 | Milestone | What is established | Evidence still needed |
 | --- | --- | --- |
 | [M1 · Baseline and recovery](https://github.com/fantuz/NSLU2-revival/issues/10) | Unit A's OEM RedBoot, TFTP checksum and receive-only serial path. | Per-unit PSU and USB inventory, RedBoot version and read-only recovery route for Units B and C. Use the [inventory record](../tests/unit-inventory-template.md). |
-| [M2 · RAM DHCP and shell](https://github.com/fantuz/NSLU2-revival/issues/11) | Unit A restored the factory MAC before DHCP, waited for CRNG, then opened an authenticated PTY shell. | Record both a denied and accepted token session, downloaded SHA-256 and both RedBoot checksums together in the next current-artifact trial. |
+| [M2 · RAM DHCP and shell](https://github.com/fantuz/NSLU2-revival/issues/11) | Unit A restored the factory MAC before DHCP and waited for CRNG. The operator confirmed `Denied` for the dummy token. The saved session shows an authenticated shell. | Save the download SHA-256 check and both RedBoot checksums alongside both login outcomes during the USB-free reboot test. |
 | [M3 · USB ext4 root](https://github.com/fantuz/NSLU2-revival/issues/12) | [Unit A v7](../tests/unit-a-v7-2026-12-15.md) passed read-only USB inspection and front-button power-off without a live patch. | Verify the rollback image and ext4 health. Then build, review and run the separate writable handoff. Record `procd` as PID 1, USB at `/`, factory MAC and router DHCP, authenticated access, memory, clean shutdown and a clean host filesystem check. Repeat from power-off. |
 | [M4 · Reproducible lean kernel](https://github.com/fantuz/NSLU2-revival/issues/13) | Linux 6.12.33 is the board-proven RAM baseline. Two clean CI builds produced identical Linux 6.18.66 kernel bytes after the build identity was pinned. [PR #17](https://github.com/fantuz/NSLU2-revival/pull/17). | Qualify the 6.18 baseline on Unit A before measuring one config change at a time against memory, Ethernet, USB and ext4. |
 | [M5 · Optional persistent boot](https://github.com/fantuz/NSLU2-revival/issues/14) | OEM RedBoot/TFTP provides the temporary path. | After repeatable USB boot, decide whether persistence warrants the extra recovery work. Review per-unit backups, MTD policy, the precise image and recovery procedure before any separately authorized flash test. |
@@ -69,7 +69,7 @@ media during experimental boots.
 
 | Unit | Intake and RedBoot | RAM Gate A | Nearest-DC port | Farther-DC port | USB-free reboot | OpenWrt USB root |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | Partial | [v7 RAM passed, denial evidence open](../tests/unit-a-v7-2026-12-15.md) | [v7 read-only passed](../tests/unit-a-v7-2026-12-15.md) | Optional | Pending | Not attempted |
+| A | Partial | [v7 RAM and login tests passed, transfer record pending](../tests/unit-a-v7-2026-12-15.md) | [v7 read-only passed](../tests/unit-a-v7-2026-12-15.md) | Optional | Pending | Not attempted |
 | B | Pending | Pending | Pending | Optional | Pending | Not attempted |
 | C | Pending | Pending | Pending | Optional | Pending | Not attempted |
 
