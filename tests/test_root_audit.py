@@ -66,6 +66,12 @@ class PublishedArchive(unittest.TestCase):
         self.assertEqual(sum(p.endswith(".ko") for p in manifest["files"]), 48)
         self.assertTrue(set(root.BASE + root.SCRIPTS) <= set(manifest["files"]))
         self.assertTrue(all(len(t.encode()) < 60 for t in manifest["links"].values()))
+        self.assertEqual(manifest["listings"]["/etc/dropbear"], [])
+        self.assertEqual(manifest["listings"]["/tmp"], [])
+        self.assertIn("/etc/config/dhcp", manifest["files"])
+        self.assertIn("/etc/shadow", manifest["files"])
+        self.assertIn("/etc/rc.d/S19dropbear", manifest["links"])
+        self.assertIn("/etc/board.json", manifest["absent"])
 
     def test_critical_changes(self):
         # Tamper only after pin verification, exercising individual content gates.

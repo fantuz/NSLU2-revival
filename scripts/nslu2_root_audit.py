@@ -35,6 +35,12 @@ START_LINKS = {
     "/etc/rc.d/S10boot": "../init.d/boot",
     "/etc/rc.d/S20network": "../init.d/network",
 }
+# Directory contents that can enable services, override defaults or carry
+# credentials into first boot. Pin names and file/link contents from the tar.
+FIRST_BOOT_DIRS = ("/etc/config", "/etc/dropbear", "/etc/rc.d",
+                   "/etc/uci-defaults", "/lib/preinit", "/tmp")
+ABSENT = ("/sysupgrade.tgz", "/tmp/sysupgrade.tar", "/etc/board.json",
+          "/etc/config/network", "/etc/config/system")
 RUNTIME_LINKS = {
     "/etc/TZ": "/tmp/TZ",
     "/etc/localtime": "/tmp/localtime",
@@ -172,9 +178,21 @@ def inspect(tar):
         read(path)
     for path in SCRIPTS + list(START_LINKS):
         read(path, executable=True)
+    for path in ABSENT:
+        require(path not in entries, f"unexpected first-boot state at {path}")
+    read("/etc/shadow")
+    listings = {}
+    for directory in FIRST_BOOT_DIRS:
+        require(directory in entries and entries[directory].isdir(),
+                f"missing startup directory {directory}")
+        names = sorted(p.rsplit("/", 1)[1] for p in entries if p.rsplit("/", 1)[0] == directory)
+        if directory in ("/etc/dropbear", "/tmp"):
+            require(not names, f"expected empty {directory}")
+        listings[directory] = names
+        for name in names:
+            read(f"{directory}/{name}", executable=directory == "/etc/rc.d")
+
     for path in entries:
-        if path.startswith("/lib/preinit/"):
-            read(path)
         if path.startswith("/lib/modules/"):
             require(path == MODULE_DIR or path.startswith(MODULE_DIR + "/"), f"wrong kernel {path}")
             if path.endswith(".ko"):
@@ -211,7 +229,8 @@ def inspect(tar):
             else:
                 raise ValueError(f"{path} needs {soname}")
     return dict(files=files, links=links, directories=MOUNTS,
-                executables=sorted(executables), archive_sha256=ROOT_SHA256)
+                executables=sorted(executables), archive_sha256=ROOT_SHA256,
+                listings=listings, absent=list(ABSENT))
 
 
 def audit(archive):

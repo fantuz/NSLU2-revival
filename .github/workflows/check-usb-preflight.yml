@@ -6,6 +6,8 @@ on:
       - .github/workflows/check-usb-preflight.yml
       - scripts/nslu2_root_audit.py
       - scripts/usb_preflight.py
+      - scripts/cruzer_image.py
+      - tests/test_cruzer_image.py
       - tests/test_root_audit.py
       - tests/test_usb_preflight.py
   push:
@@ -14,6 +16,8 @@ on:
       - .github/workflows/check-usb-preflight.yml
       - scripts/nslu2_root_audit.py
       - scripts/usb_preflight.py
+      - scripts/cruzer_image.py
+      - tests/test_cruzer_image.py
       - tests/test_root_audit.py
       - tests/test_usb_preflight.py
 
@@ -41,3 +45,4 @@ jobs:
           command -v mke2fs debugfs e2fsck dumpe2fs
           python3 -m unittest discover -s tests -p 'test_root_audit.py' -v
           python3 -m unittest discover -s tests -p 'test_usb_preflight.py' -v
+          python3 -m unittest discover -s tests -p 'test_cruzer_image.py' -v

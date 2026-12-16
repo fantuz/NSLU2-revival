@@ -20,7 +20,9 @@ tracks every open issue, its proposed improvement and the evidence required to c
 ## Immediate sequence
 
 1. Keep Unit A off for the [Linux host preflight](usb-host-preflight.md).
-   Save a verified whole-disk image and check ext4 and the expanded manifest.
+   Keep the one Cruzer intact. Check ext4 and the expanded manifest, then
+   verify the saved whole-disk image with the key unplugged. Record the
+   [single-key results](../tests/single-cruzer-result-template.md).
 2. Complete Gate A in a USB-free session using the
    [pinned hardware plan](../tests/combined-usb-power-control-hardware-plan.md).
    Capture both token outcomes and transfer checksums. Qualify reboot with
