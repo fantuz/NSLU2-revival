@@ -36,6 +36,10 @@ tracks every open issue, its proposed improvement and the evidence required to c
   testing of both ports with serial-based rediscovery, clean unmount and a
   fresh read-only guard for the re-enumerated device. The current plan can
   qualify each connector separately without live removal.
+- [#63](https://github.com/fantuz/NSLU2-revival/issues/63) covers
+  [copies between two mounted filesystems](../tests/dual-usb-copy-plan.md).
+  Rehearse on disposable images in CI. After the backup and a separate RAM
+  profile review, qualify both port assignments with the Cruzer read-only.
 - [#47](https://github.com/fantuz/NSLU2-revival/issues/47) adds simulated
   shutdown dispatch/cleanup checks while retaining physical power-off and
   reboot criteria.

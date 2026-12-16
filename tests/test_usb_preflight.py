@@ -111,6 +111,17 @@ class Preflight(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.directory_names(invalid)
 
+    def test_two_usb_disks_refused_before_protection_or_backup(self):
+        other = dict(DISK, name="sdr", serial="different", size=4_000_000_000)
+        for disks in ([DISK, other], [other, DISK]):
+            with patch.object(host, "command", return_value=json.dumps(
+                    {"blockdevices": disks})) as command:
+                with self.assertRaisesRegex(ValueError, "only the approved USB disk"):
+                    host.inspect(USB)
+                command.assert_called_once()
+                self.assertEqual(command.call_args.args[0], "lsblk")
+                self.assertFalse(command.call_args.kwargs.get("root"))
+
     def test_disk_and_partition(self):
         self.assertEqual(host.layout([DISK], USB), (DISK, PART))
         for change in ({"tran": "ata"}, {"pttype": "gpt"}, {"fstype": "iso9660"},

@@ -7,6 +7,8 @@
 nearest the power jack. Use the same partition and filesystem throughout.
 Keep the original Debian media and all other USB storage detached. No second
 key is needed. Leave the NSLU2 powered off for this procedure.
+The [two-key transfer plan](../tests/dual-usb-copy-plan.md) is a separate
+experiment after backup verification.
 
 The goal is to save the current disk on the Linux host, verify it with the
 Cruzer disconnected and identify any first-boot state already on the key.
@@ -193,4 +195,5 @@ export NSLU2_ROOTFS="$ROOTFS"
 python3 -m unittest discover -s tests -p 'test_root_audit.py' -v
 python3 -m unittest discover -s tests -p 'test_usb_preflight.py' -v
 python3 -m unittest discover -s tests -p 'test_cruzer_image.py' -v
+python3 -m unittest discover -s tests -p 'test_dual_usb.py' -v
 ```
