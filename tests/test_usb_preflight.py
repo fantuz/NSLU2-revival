@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import copy
 import hashlib
+import io
 import json
 import os
 import tarfile
@@ -60,6 +61,66 @@ class Preflight(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "version"):
                             host.identity(path)
+
+    def test_locate_only_approved_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            old, new = base / "old", base / "new"
+            old.write_bytes(b"wrong")
+            new.write_bytes(b"right")
+            digest = hashlib.sha256(b"right").hexdigest()
+            self.assertEqual(host.locate(None, [old, new], digest, "flag"), new)
+            with self.assertRaises(ValueError):
+                host.locate(None, [old], digest, "flag")
+            with self.assertRaises(ValueError):
+                host.locate(base / "missing", [new], digest, "flag")
+
+    def test_offline_modes_never_probe_usb_or_run_sudo(self):
+        manifest = {"files": {}, "links": {}}
+        with patch.object(host, "inputs", return_value=(USB, manifest)), \
+                patch.object(host, "inspect") as probe, patch.object(host, "command") as run, \
+                patch.object(host.os, "umask"), patch("cruzer_image.verify_backup") as check:
+            for argv in (["--check-inputs"], ["--verify-backup", "saved"]):
+                with patch.object(sys, "argv", ["usb_preflight.py", *argv]):
+                    host.main()
+            probe.assert_not_called()
+            run.assert_not_called()
+            check.assert_called_once_with(Path("saved"), USB, manifest)
+            with patch.object(sys, "argv", ["preflight", "--check-inputs", "--backup-dir", "."]):
+                with self.assertRaises(SystemExit):
+                    host.main()
+
+    def test_direct_read_checked(self):
+        with patch.object(host, "DISK_BYTES", 3), patch("subprocess.Popen") as popen:
+            proc = popen.return_value.__enter__.return_value
+            for payload, status in [(b"ab", 0), (b"abc", 1), (b"abcd", 0), (b"abc", 0)]:
+                proc.stdout = io.BytesIO(payload)
+                proc.wait.return_value = status
+                if payload == b"abc" and status == 0:
+                    self.assertEqual(host.direct_digest("disk"), hashlib.sha256(payload).hexdigest())
+                else:
+                    with self.assertRaisesRegex(ValueError, "direct read failed"):
+                        host.direct_digest("disk")
+            args = popen.call_args.args[0]
+            self.assertIn("if=disk", args)
+            self.assertIn("iflag=direct,count_bytes,fullblock", args)
+            self.assertFalse(any(a.startswith("of=") for a in args))
+
+    def test_empty_listing_is_not_proof_of_absence(self):
+        for invalid in (b"", b"garbage", b"/2/040755/0/0/.//\n"):
+            with self.assertRaises(ValueError):
+                host.directory_names(invalid)
+
+    def test_two_usb_disks_refused_before_protection_or_backup(self):
+        other = dict(DISK, name="sdr", serial="different", size=4_000_000_000)
+        for disks in ([DISK, other], [other, DISK]):
+            with patch.object(host, "command", return_value=json.dumps(
+                    {"blockdevices": disks})) as command:
+                with self.assertRaisesRegex(ValueError, "only the approved USB disk"):
+                    host.inspect(USB)
+                command.assert_called_once()
+                self.assertEqual(command.call_args.args[0], "lsblk")
+                self.assertFalse(command.call_args.kwargs.get("root"))
 
     def test_disk_and_partition(self):
         self.assertEqual(host.layout([DISK], USB), (DISK, PART))
@@ -156,7 +217,7 @@ class Preflight(unittest.TestCase):
                 patch.object(host, "command") as run, \
                 patch.object(host, "verify_same", side_effect=[None, None, ValueError("RO")]):
             with self.assertRaisesRegex(ValueError, "RO"):
-                host.backup(Path(folder), USB, original, {})
+                host.backup(Path(folder), USB, original, {"archive_sha256": "test"})
             self.assertEqual([c.args for c in run.call_args_list],
                              [("sudo", "-v"), ("blockdev", "--setro", "d"),
                               ("blockdev", "--setro", "p")])
@@ -167,8 +228,6 @@ class Preflight(unittest.TestCase):
             if args[0] == "dd":
                 self.assertFalse(any(str(a).startswith("of=") for a in args))
                 output.write(b"abc")
-            if args[0] == "sha256sum":
-                return hashlib.sha256(b"abc").hexdigest().encode()
             if args[0] == "dumpe2fs":
                 return CLEAN.encode()
             if args[0] == "e2fsck":
@@ -176,11 +235,12 @@ class Preflight(unittest.TestCase):
                 raise ValueError("fsck failed")
         with tempfile.TemporaryDirectory() as d, patch.object(host, "DISK_BYTES", 3), \
                 patch.object(host, "command", side_effect=fake), \
+                patch.object(host, "direct_digest", return_value=hashlib.sha256(b"abc").hexdigest()), \
                 patch.object(host, "verify_same"), patch.object(host, "verify_tree") as tree, \
                 patch.object(host, "probe", side_effect=[{"PTTYPE": "dos"},
                              {"TYPE": "ext4", "LABEL": USB["label"], "UUID": USB["uuid"]}]):
             with self.assertRaisesRegex(ValueError, "fsck failed"):
-                host.backup(Path(d), USB, original, {})
+                host.backup(Path(d), USB, original, {"archive_sha256": "test"})
             out, = Path(d).iterdir()
             self.assertEqual((out / "disk.img").read_bytes(), b"abc")
             report = json.loads((out / "report.json").read_text())
@@ -225,8 +285,8 @@ class Preflight(unittest.TestCase):
         manifest = host.audit(archive)
         with tempfile.TemporaryDirectory() as d:
             tree = Path(d) / "root"
-            for path in manifest["directories"]:
-                (tree / path[1:]).mkdir(parents=True)
+            for path in manifest["directories"] + list(manifest["listings"]):
+                (tree / path[1:]).mkdir(parents=True, exist_ok=True)
             with tarfile.open(archive) as tar:
                 for path in manifest["files"]:
                     dest = tree / path[1:]
@@ -243,6 +303,17 @@ class Preflight(unittest.TestCase):
             run = host.command
             with patch.object(host, "command", side_effect=lambda *a, root: run(*a)):
                 host.verify_tree(image, manifest)
+                # Only disposable fixtures are modified. The mounted-key path
+                # never opens debugfs in write mode.
+                for key in ("/tmp/sysupgrade.tar", "/etc/config/network",
+                            "/etc/dropbear/authorized_keys", "/etc/board.json",
+                            "/sysupgrade.tgz", "/etc/rc.d/S90unexpected"):
+                    with self.subTest(path=key):
+                        changed = Path(d) / "changed.img"
+                        shutil.copyfile(image, changed)
+                        run("debugfs", "-w", "-R", "mkdir " + key, changed)
+                        with self.assertRaisesRegex(ValueError, "first-boot"):
+                            host.verify_tree(changed, manifest)
 
 
 if __name__ == "__main__":

@@ -9,13 +9,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
 
-from nslu2_root_audit import audit
+from nslu2_root_audit import ROOT_SHA256, audit
 
 
 PIN = "e6e505c3989338ed2e3baef20ffe1d01871710d886159cf219bdc4ad169859bb"
@@ -30,6 +31,33 @@ ENV = dict(os.environ, LC_ALL="C", PATH="/usr/sbin:/usr/bin:/sbin:/bin")
 def require(ok, why):
     if not ok:
         raise ValueError(why)
+
+
+def locate(explicit, candidates, digest, option):
+    """Prefer an explicit input, otherwise reuse only a matching local file."""
+    if explicit is not None:
+        require(explicit.is_file(), f"missing file for {option}")
+        return explicit
+    for path in candidates:
+        if (path.is_file() and path.stat().st_size <= 16 * 1024 * 1024
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
+            return path
+    raise ValueError(f"no matching local input for {option}. See docs/usb-host-preflight.md")
+
+
+def inputs(probe, rootfs):
+    home = Path.home()
+    downloads = home / "Downloads"
+    archive = locate(probe, [
+        *home.glob("nslu2-v7-49415778599.*/probe.zip"),
+        *downloads.glob("nslu2-usb-inspection-ram-probe*.zip"),
+        downloads / "nslu2-v7.zip",
+    ], PIN, "--probe-zip")
+    root = locate(rootfs, [
+        Path(__file__).resolve().parents[1] / "out/mini-os/openwrt-2025/rootfs.tar.gz",
+        downloads / "openwrt-ixp4xx-generic-linksys_nslu2-rootfs.tar.gz",
+    ], ROOT_SHA256, "--rootfs")
+    return identity(archive), audit(root)
 
 
 def identity(artifact):
@@ -121,6 +149,21 @@ def probe(path):
     return dict(line.split("=", 1) for line in data.decode().splitlines() if "=" in line)
 
 
+def direct_digest(disk):
+    """Reread through O_DIRECT. Do not silently fall back to a cached hash."""
+    args = ["sudo", "--", "dd", f"if={disk}", "bs=4M", f"count={DISK_BYTES}",
+            "iflag=direct,count_bytes,fullblock", "status=progress"]
+    sha = hashlib.sha256()
+    total = 0
+    with subprocess.Popen(args, stdout=subprocess.PIPE, env=ENV) as proc:
+        for chunk in iter(lambda: proc.stdout.read(4 * 1024 * 1024), b""):
+            total += len(chunk)
+            sha.update(chunk)
+        require(proc.wait() == 0 and total == DISK_BYTES,
+                "direct read failed or returned an unexpected length")
+    return sha.hexdigest()
+
+
 def verify_image(path, expected):
     require(path.stat().st_size == DISK_BYTES, "short or oversized backup")
     sha = hashlib.sha256()
@@ -142,10 +185,25 @@ def clean_superblock(header):
             require(value.strip() == "0", "unresolved orphan metadata")
 
 
+def directory_names(data):
+    """Parse debugfs ls -p. Require a complete directory header even when empty."""
+    names = set()
+    for line in data.decode().splitlines():
+        if not line:
+            continue
+        fields = line.split("/")
+        require(len(fields) == 8 and not fields[0] and not fields[-1]
+                and fields[1].isdigit() and int(fields[1]) > 0
+                and fields[5] and fields[5] not in names, "invalid directory listing")
+        names.add(fields[5])
+    require({".", ".."} <= names, "incomplete directory listing")
+    return names - {".", ".."}
+
+
 def verify_tree(target, manifest):
     # debugfs defaults to read-only. Never supply -w or execute guest code.
     def read(action, path):
-        require(re.fullmatch(r"/[a-zA-Z0-9_./+-]+", path) and ".." not in Path(path).parts,
+        require(re.fullmatch(r"/[a-zA-Z0-9_./+-]*", path) and ".." not in Path(path).parts,
                 "unsafe debugfs argument")
         return command("debugfs", "-R", f"{action} {path}", target, root=True)
 
@@ -157,6 +215,14 @@ def verify_tree(target, manifest):
 
     for path in manifest["directories"]:
         mode(path, "directory")
+    for path, expected in manifest.get("listings", {}).items():
+        mode(path, "directory")
+        require(directory_names(read("ls -p", path)) == set(expected),
+                f"unexpected first-boot directory contents at {path}")
+    for path in manifest.get("absent", []):
+        parent, name = path.rsplit("/", 1)
+        require(name not in directory_names(read("ls -p", parent or "/")),
+                f"first-boot path already exists: {path}")
     for path, dest in manifest["links"].items():
         _, stat = mode(path, "symlink")
         require(f'Fast link dest: "{dest}"' in stat.splitlines(), f"wrong link {path}")
@@ -178,14 +244,18 @@ def backup(parent, usb, original, manifest):
     print(f"Private evidence directory: {out}", flush=True)
     paths = original[0]
     disk, part = paths
-    record = {"status": "INCOMPLETE", "uuid": usb["uuid"], "image_verified": False}
+    record = {"schema": 1, "status": "INCOMPLETE", "uuid": usb["uuid"],
+              "probe_sha256": PIN, "archive_sha256": manifest["archive_sha256"],
+              "image_verified": False}
 
     def save():
-        with (out / "report.json").open("w") as report:
+        temporary = out / "report.json.tmp"
+        with temporary.open("x") as report:
             json.dump(record, report, indent=2, sort_keys=True)
             report.write("\n")
             report.flush()
             os.fsync(report.fileno())
+        temporary.replace(out / "report.json")
 
     save()
     command("sudo", "-v")
@@ -205,43 +275,62 @@ def backup(parent, usb, original, manifest):
         output.flush()
         os.fsync(output.fileno())
     verify_same(original, usb)
-    print("Comparing the image against a second disk read.", flush=True)
-    digest = command("sha256sum", disk, root=True).decode().split()[0]
+    print("Comparing the image with a direct second read of the disk.", flush=True)
+    digest = direct_digest(disk)
     record["image_sha256"] = verify_image(temp, digest)
     verify_same(original, usb)
     temp.rename(out / "disk.img")
     record.update(image_verified=True, image_bytes=DISK_BYTES)
     save()
     print("BACKUP VERIFIED. Checking ext4 without mounting or repairing.", flush=True)
-    header = command("dumpe2fs", "-h", part, root=True).decode()
-    (out / "superblock.txt").write_text(header)
+    header = command("dumpe2fs", "-h", part, root=True)
+    (out / "superblock.txt").write_bytes(header)
     with (out / "e2fsck.txt").open("xb") as log:
         command("e2fsck", "-fn", part, root=True, output=log)
-    clean_superblock(header)
-    record["filesystem"] = "clean, e2fsck -fn exit 0"
+    clean_superblock(header.decode())
+    log_data = (out / "e2fsck.txt").read_bytes()
+    require(log_data.strip(), "no e2fsck evidence")
+    record.update(filesystem="clean, e2fsck -fn exit 0", e2fsck_exit=0,
+                  superblock_sha256=hashlib.sha256(header).hexdigest(),
+                  e2fsck_sha256=hashlib.sha256(log_data).hexdigest())
     save()
     verify_same(original, usb)
     verify_tree(part, manifest)
     verify_same(original, usb)
     (out / "root-manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True))
+    os.sync()
+    verify_same(original, usb)
     record.update(status="PASS", unmounted=True, write_counters_zero=True, disk_and_part_ro=True,
                   files_verified=len(manifest["files"]), links_verified=len(manifest["links"]))
     save()
     os.sync()
     print(f"HOST PREFLIGHT PASS: {record['files_verified']} files, no mount, zero writes.")
-    print("Leave the key read-only and the NSLU2 off. No writable handoff is authorized.")
+    print("Leave the key read-only and the NSLU2 off. Verify the copy after safe removal.")
+    print("Private backup argument: --verify-backup", shlex.quote(str(out)))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe-zip", type=Path, required=True, help="original pinned v7 ZIP")
-    parser.add_argument("--rootfs", type=Path, required=True, help="pinned OpenWrt rootfs.tar.gz")
-    parser.add_argument("--backup-dir", type=Path, help="opt in to set host RO flags and back up")
+    parser.add_argument("--probe-zip", type=Path, help="original pinned v7 ZIP")
+    parser.add_argument("--rootfs", type=Path, help="pinned OpenWrt rootfs.tar.gz")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-inputs", action="store_true", help="check inputs only, no USB")
+    mode.add_argument("--backup-dir", type=Path, help="opt in to set host RO flags and back up")
+    mode.add_argument("--verify-backup", type=Path, help="offline check of a saved run, no USB")
     args = parser.parse_args()
-    require(sys.platform == "linux" and os.geteuid() != 0, "run as a regular Linux user")
     os.umask(0o077)
-    usb = identity(args.probe_zip)
-    manifest = audit(args.rootfs)
+    usb, manifest = inputs(args.probe_zip, args.rootfs)
+    if args.check_inputs:
+        print(f"INPUTS PASS: pinned v7, {len(manifest['files'])} files, "
+              f"{len(manifest['links'])} links. No USB inspection.")
+        return
+    if args.verify_backup is not None:
+        from cruzer_image import verify_backup
+        verify_backup(args.verify_backup, usb, manifest)
+        print("OFFLINE COPY PASS: image hash, MBR, ext4 identity and host evidence match.")
+        print("Writable boot remains a separate step.")
+        return
+    require(sys.platform == "linux" and os.geteuid() != 0, "run as a regular Linux user")
     original = inspect(usb)
     print("MATCH: v7 spare, one unmounted ext4 partition, no recorded writes.")
     if args.backup_dir is None:

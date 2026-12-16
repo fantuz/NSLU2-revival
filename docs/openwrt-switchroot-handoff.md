@@ -142,12 +142,15 @@ Before authorizing a writable boot:
 
 1. Set the selected whole disk and partition read-only on the host and verify
    both flags.
-2. Save a whole-disk image and verify it against a second read of the device.
+2. Save the existing Cruzer to private host storage and verify the whole-disk
+   image against a full direct read. Preserve the original filesystem.
 3. Run `e2fsck -fn` against the partition. Any non-clean result blocks the
    handoff; do not repair it as part of this procedure.
 4. Inspect the ext4 superblock read-only and require a clean filesystem state.
 5. Verify the expanded manifest through read-only `debugfs` with no mount.
 6. Confirm no mount remains, sync the host, and remove the key safely.
+7. With the key disconnected, require `OFFLINE COPY PASS` from the saved
+   image and the new report. Keep the private copy through the first trials.
 
 The host record must contain the disk-image hash, filesystem UUID, filesystem
 check result, manifest result, and unmount evidence.
@@ -244,9 +247,13 @@ credentials must not be copied into a public result record.
 
 ## First hardware acceptance
 
-Serial capture at 115200 8N1 with flow control `None` is mandatory. Use a
-controlled LAN. If the root has neither an SSH key nor a tested password, do
-not expose its first boot on an untrusted network.
+Serial capture at 115200 8N1 with flow control `None` is mandatory. The
+published archive has no provisioned SSH key. Plan an authenticated access
+path and a tested shutdown route before starting. Use an isolated segment
+with one test DHCP server. Confirm the target obtains a lease and does not
+serve leases or router advertisements before connecting it to a shared LAN.
+The presence of dnsmasq and odhcpd startup links alone does not establish
+runtime behavior.
 
 After `NSLU2_HANDOFF_SWITCH_ROOT`, require evidence that OpenWrt, rather than
 the RAM diagnostic, owns the machine:

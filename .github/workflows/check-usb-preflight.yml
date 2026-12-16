@@ -6,16 +6,28 @@ on:
       - .github/workflows/check-usb-preflight.yml
       - scripts/nslu2_root_audit.py
       - scripts/usb_preflight.py
+      - scripts/cruzer_image.py
+      - tests/test_cruzer_image.py
       - tests/test_root_audit.py
       - tests/test_usb_preflight.py
+      - tests/dual_usb_fixture.py
+      - tests/dual_usb_mounts.sh
+      - tests/test_dual_usb.py
+      - tests/nslu2-usb-copy-v1.sha256
   push:
     branches: [main]
     paths:
       - .github/workflows/check-usb-preflight.yml
       - scripts/nslu2_root_audit.py
       - scripts/usb_preflight.py
+      - scripts/cruzer_image.py
+      - tests/test_cruzer_image.py
       - tests/test_root_audit.py
       - tests/test_usb_preflight.py
+      - tests/dual_usb_fixture.py
+      - tests/dual_usb_mounts.sh
+      - tests/test_dual_usb.py
+      - tests/nslu2-usb-copy-v1.sha256
 
 permissions:
   contents: read
@@ -41,3 +53,10 @@ jobs:
           command -v mke2fs debugfs e2fsck dumpe2fs
           python3 -m unittest discover -s tests -p 'test_root_audit.py' -v
           python3 -m unittest discover -s tests -p 'test_usb_preflight.py' -v
+          python3 -m unittest discover -s tests -p 'test_cruzer_image.py' -v
+          python3 -m unittest discover -s tests -p 'test_dual_usb.py' -v
+      - name: Verify transfers on two disposable ext4 loop mounts
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash tests/dual_usb_mounts.sh
