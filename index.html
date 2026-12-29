@@ -86,7 +86,7 @@ footer{border-top:1px solid var(--line);padding:25px 0 45px;color:var(--sub);fon
 <section class="hero">
 <div><div class="tag">Hardware journal  /  December 2026</div>
 <h1>NSLU2 Revival<span>.</span></h1>
-<p>How a Linksys storage adapter with 32 MiB of RAM reached a modern Linux shell while keeping its original flash intact.</p>
+<p>A RAM-boot investigation for the 32 MiB Linksys NSLU2. Linux 6.12.33 reached a BusyBox shell on the original hardware without rewriting flash.</p>
 <a class="cta" href="https://github.com/fantuz/NSLU2-revival/blob/main/docs/revival-journey.md">Read the lab notes &nbsp; ↗</a></div>
 <svg aria-hidden="true" viewBox="0 0 480 270"><rect width="480" height="270" fill="#d1ee59"/>
 <path d="M0 230 220 120 480 250V270H0Z" fill="#b8d541"/>
@@ -121,11 +121,11 @@ footer{border-top:1px solid var(--line);padding:25px 0 45px;color:var(--sub);fon
   </ul>
 </section>
 <section class="journal">
-<aside><h2>The journey</h2><p>Unit A · Intel IXP420, 32 MiB RAM, 8 MiB flash. Each RAM boot is temporary. Restarting brings back the original boot path.</p></aside>
+<aside><h2>Hardware test log</h2><p>Unit A · Intel IXP420, 32 MiB RAM, 8 MiB flash. Each RAM boot is temporary. Restarting brings back the original boot path.</p></aside>
 <div>
 <article>
 <small>8 Dec / Inventory</small><h3>The first three megabytes</h3>
-<p>The stock RedBoot 1.92 bootloader reported the memory layout. A transfer over Ethernet put a 3,141,155-byte kernel into RAM. Its checksum matched. The team now knew that the image had arrived intact. Would it run?</p>
+<p>The stock RedBoot 1.92 bootloader reported the memory layout. A transfer over Ethernet put a 3,141,155-byte kernel into RAM. The matching checksum confirmed the transfer; bootability still needed testing.</p>
 <a href="https://github.com/fantuz/NSLU2-revival/blob/main/tests/tftp-ram-transfer-2026-12-08.md">Transfer log ↗</a>
 </article>
 <article>
